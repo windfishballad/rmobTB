@@ -1,2 +1,2 @@
 # rmobTB
-Reset mobility tablebases. Built upon Fathom
+Reset mobility tablebases.
