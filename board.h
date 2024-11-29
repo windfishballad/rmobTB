@@ -1,0 +1,161 @@
+/*
+ * board.h
+ *
+ *  Created on: Nov 9, 2024
+ *      Author: windfishballad
+ */
+
+#ifndef BOARD_H_
+#define BOARD_H_
+
+#include <stdint.h>
+#include <stdlib.h>
+
+#include "types.h"
+
+extern const uint64_t FILE_BB[8];
+extern const uint64_t COLUMN_BB[8];
+extern const char SquareToUci[64][2];
+extern const char FileToUci[16];
+extern const char Pieces[12];
+extern const char startPosFen[];
+
+extern uint64_t kingAttacks[SQUARE_NB];
+extern uint64_t pawnAttacks[SQUARE_NB][2];
+extern uint64_t knightAttacks[SQUARE_NB];
+extern uint64_t bishopAttacks[SQUARE_NB][512];
+extern uint64_t bishopMasks[SQUARE_NB];
+extern uint64_t rookAttacks[SQUARE_NB][4096];
+extern uint64_t rookMasks[SQUARE_NB];
+extern uint64_t betweenBB[SQUARE_NB+1][SQUARE_NB+1];
+
+extern const uint64_t RANK_BB[8];
+extern const uint64_t FILE_BB[8];
+
+
+typedef struct Board {
+	uint64_t pieces[PIECE_NB][2];  //king, pawn, knight, bishop, rook, queen
+	uint64_t allPieces[2]; //all white and all black pieces
+	uint64_t epSquare;
+	uint64_t castlingRooks;
+	uint64_t checkers; //bitboard of checkers
+	int us; //side to play 0 white 1 black
+} Board;
+
+typedef struct Move { //rich move structure to make do/undo move easy
+	int piece;
+	uint64_t from;
+	uint64_t to;
+	int pieceAfter; //useful for promotions. Repeats piece otherwise
+	uint64_t captures;
+	int castles;  //1 queenside 2 kingside
+	int twoSquarePawnMove;
+	int capturedPiece;
+	int enPassant;
+	int safe; //moving a non-pinned piece
+	uint64_t checkers; //not filled for en-passant moves
+	uint64_t checkersBefore;
+	uint64_t epSquareBefore;
+	uint64_t castlingRooksBefore;
+	int resetCountBefore;
+	int rMobAccrualBefore;
+} Move;
+
+typedef struct NullMove {
+	uint64_t epSquareBefore;
+	int rMobAccrualBefore;
+} NullMove;
+
+typedef struct Position {
+	Board board;
+	int plyCount;
+	int resetCount;
+	int rMobAccrual;
+} Position;
+
+static inline void nullMove(Board *b) {
+	b->epSquare = 0;
+	b->us = 1 - b->us;
+}
+
+static inline void posNullMove(Position *p) {
+	nullMove(&p->board);
+	p->plyCount++;
+	p->resetCount ++;
+}
+
+static inline void posUndoNullMove(Position* p, NullMove* m) {
+	p->plyCount--;
+	p->board.epSquare = m->epSquareBefore;
+	p->board.us = 1 - p->board.us;
+	p->resetCount--;
+	p->rMobAccrual = m->rMobAccrualBefore;
+}
+static inline uint64_t squareToSquareBB(int square) {
+	return ((uint64_t) 1) << square;
+}
+
+static inline int squareBBToSquare(uint64_t squareBB) {
+	return ctz(squareBB);
+}
+
+static inline int fileFromSquare(int square) {
+	return square & 7;
+}
+
+static inline int rankFromSquare(int square) {
+	return square >> 3;
+}
+
+inline int squareFromCoordinates(int coordinates[2]) {
+	return coordinates[0] + (coordinates[1] << 3);
+}
+
+int destination(int square, int offset[2]);
+
+void initAttacks();
+
+uint64_t diagonalAttacks(int square, uint64_t occupancy);
+
+uint64_t straightAttacks(int square, uint64_t occupancy);
+
+int makeMove(Board *b, Move *m); //1 if success, 0 if failure
+
+int posMakeMove(Position *p, Move *m); //1 if success, 0 if failure
+
+void undoMove(Board* b, Move* m);
+
+void posUndoMove(Position* p, Move* m);
+
+void fenToPos(char* fen, Position* p);
+
+void posToFen(Position* p, int isFRC, char* res);
+
+void graphicBoard(Board* b, char* res);
+
+void moveToUci(Move* m, int isFRC, char* res);
+
+void uciToMove(char* uci, Position* p, int isFRC, Move *m);
+
+int uciToSquare(char* uci);
+
+int parseRMob(char* rMob);
+
+void writeRMob (int rMob, char* res);
+
+int attacked(Board* b, uint64_t squares, int us);
+
+int isBoardConsistent(Board* b); //debug function
+
+void graphicBitboard(uint64_t bitboard, char* res);
+
+void resetMove(Move *m);
+
+uint64_t checkers(Board *b, int us);
+
+uint64_t checkersAfterMove(Board *b, Move *m);
+
+uint64_t pinners(Board* b, int square, int us);
+
+
+#endif /* BOARD_H_ */

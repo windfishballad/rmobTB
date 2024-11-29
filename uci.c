@@ -1,0 +1,137 @@
+/*
+ * uci.c
+ *
+ *  Created on: Nov 17, 2024
+ *      Author: david
+ */
+
+
+#include <inttypes.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "board.h"
+#include "uci.h"
+#include "movegen.h"
+
+void uciloop()
+{
+	Position p;
+	Move m;
+	char fen[100];
+	char* ptr;
+	char response[8192];
+	strcpy(fen, startPosFen);
+	fenToPos(fen, &p);
+
+
+	char str[8192];
+	while(getInput(str))
+	{
+
+		if(strStartsWith(str, "quit"))
+			break;
+
+
+
+		if(strStartsWith(str, "display"))
+		{
+			graphicBoard(&p.board, response);
+			printf("%s\n", response);
+			*response='\0';
+		}
+		if(strStartsWith(str, "checkers"))
+		{
+			graphicBitboard(p.board.checkers, response);
+			printf("%s\n", response);
+			*response='\0';
+		}
+		if(strStartsWith(str, "allPieces"))
+		{
+			graphicBitboard(p.board.allPieces[1] | p.board.allPieces[1], response);
+			printf("%s\n", response);
+			*response='\0';
+
+		}
+
+		if(strStartsWith(str, "fen"))
+		{
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, "");
+			fenToPos(ptr, &p);
+
+		}
+		if(strStartsWith(str, "perft"))
+		{
+
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			clock_t start = clock();
+			//printf("%" PRIu64 "\n", perft(&p.board, atoi(ptr), response));
+			printf("%" PRIu64 "\n", perft(&p.board, atoi(ptr)));
+			double time = ((double) (clock() - start)) / CLOCKS_PER_SEC;
+			printf("Time taken: %f seconds\n", time);
+			//printf("%s\n", response);
+			*response = '\0';
+
+		}
+		if(strStartsWith(str, "print"))
+		{
+
+			posToFen(&p, 0, response);
+			printf("%s\n", response);
+			*response='\0';
+		}
+		if(strStartsWith(str, "allmoves"))
+		{
+			Move moves[250];
+			int n = generate(&p.board, moves);
+			printf("%d\n", n);
+		    printMoves(moves, n, response);
+			printf("%s\n", response);
+			*response='\0';
+		}
+		if(strStartsWith(str, "move"))
+		{
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			while(ptr != NULL)
+			{
+				printf("%s\n", ptr);
+				uciToMove(ptr, &p, 0, &m);
+				printf("%d ; %d ; %d ; %d ; %d ; %" PRIu64 " ; %d ; %" PRIu64 "\n", m.piece, m.pieceAfter, m.castles, m.twoSquarePawnMove, m.enPassant, m.captures, m.capturedPiece, m.checkers);
+				printf("%d\n", squareBBToSquare(m.to & p.board.allPieces[1-p.board.us]));
+				posMakeMove(&p, &m);
+				printf("%d\n", isBoardConsistent(&p.board));
+				ptr = strtok(NULL, " ");
+			}
+		}
+		if(strStartsWith(str, "back"))
+		{
+			posUndoMove(&p, &m);
+			printf("%d\n", isBoardConsistent(&p.board));
+		}
+	}
+}
+
+
+int getInput(char *str) {
+
+	char *ptr;
+
+	if (fgets(str, 8192, stdin) == NULL)
+		return 0;
+
+	ptr = strchr(str, '\n');
+	if (ptr != NULL) *ptr = '\0';
+
+	ptr = strchr(str, '\r');
+	if (ptr != NULL) *ptr = '\0';
+
+	return 1;
+}
+

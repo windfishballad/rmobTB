@@ -1,0 +1,1042 @@
+/*
+ * board.c
+ *
+ *  Created on: Nov 9, 2024
+ *      Author: windfishballad
+ */
+
+#include <inttypes.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+#include "board.h"
+
+#include "types.h"
+
+uint64_t pawnAttacks[SQUARE_NB][2]; //white and black
+uint64_t knightAttacks[SQUARE_NB];
+uint64_t bishopAttacks[SQUARE_NB][512];
+uint64_t bishopMasks[SQUARE_NB];
+uint64_t rookAttacks[SQUARE_NB][4096];
+uint64_t rookMasks[SQUARE_NB];
+uint64_t kingAttacks[SQUARE_NB];
+uint64_t betweenBB[SQUARE_NB+1][SQUARE_NB+1];
+
+
+const uint64_t RANK_BB[8] = {0xFF, 0xFF00, 0xFF0000, 0xFF000000, 0xFF00000000, 0xFF0000000000, 0xFF000000000000,
+		0xFF00000000000000};
+const uint64_t FILE_BB[8] = {0x0101010101010101, 0x0202020202020202, 0x0404040404040404, 0x0808080808080808,
+		0x1010101010101010, 0x2020202020202020, 0x4040404040404040, 0x8080808080808080};
+
+const char SquareToUci[64][2] = {"a1","b1","c1","d1","e1","f1","g1","h1", "a2", "b2", "c2", "d2", "e2", "f2", "g2", "h2",
+		"a3", "b3", "c3", "d3", "e3", "f3", "g3", "h3", "a4", "b4", "c4", "d4", "e4", "f4", "g4", "h4", "a5", "b5", "c5", "d5",
+		"e5", "f5", "g5", "h5", "a6", "b6", "c6", "d6", "e6", "f6", "g6", "h6", "a7", "b7", "c7", "d7", "e7", "f7", "g7", "h7",
+		"a8", "b8", "c8", "d8", "e8", "f8", "g8", "h8"};
+
+const char FileToUci[16] = "ABCDEFGHabcdegfh";
+
+const char Pieces[12] = "KPNBRQkpnbrq";
+
+const char startPosFen[] = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 -g20.5";
+
+
+
+int destination(int square, int offset[2]) {
+
+	int targetRank = rankFromSquare(square) + offset[1];
+	int targetFile = fileFromSquare(square) + offset[0];
+
+	if( (0 <= targetFile) && (targetFile <= 7) && (0 <= targetRank) && (targetRank <= 7) )
+			return targetFile + (targetRank << 3);
+
+	return 64;
+
+}
+
+uint64_t diagonalAttacks(int square, uint64_t occupancy){
+
+	uint64_t res = 0;
+
+	int diagonalDirections[4][2] = { {-1, -1}, {-1, 1}, {1, -1}, {1, 1}};
+
+
+	for(int i=0; i<4; i++) {
+		int currentSquare = square;
+		int targetSquare;
+		while(targetSquare = destination(currentSquare, diagonalDirections[i]), targetSquare != 64)
+		{
+			uint64_t newSquareBB = squareToSquareBB(targetSquare);
+			res |= newSquareBB;
+			if(newSquareBB & occupancy) break;
+			currentSquare = targetSquare;
+
+		}
+	}
+
+	return res;
+}
+
+uint64_t straightAttacks(int square, uint64_t occupancy){
+
+	uint64_t res = 0;
+
+	int straightDirections[4][2] = { {-1, 0}, {0, -1}, {1, 0}, {0, 1}};
+
+
+	for(int i=0; i<4; i++) {
+		int currentSquare = square;
+		int targetSquare;
+		while(targetSquare = destination(currentSquare, straightDirections[i]), targetSquare != 64)
+		{
+			uint64_t newSquareBB = squareToSquareBB(targetSquare);
+			res |= newSquareBB;
+			if(newSquareBB & occupancy) break;
+			currentSquare = targetSquare;
+
+		}
+	}
+
+	return res;
+}
+
+void initAttacks() {
+
+
+	int offsetUpLeft[2] = {-1, 1};
+	int offsetUpRight[2] = {1, 1};
+	int offsetDownLeft[2] = {-1, -1};
+	int offsetDownRight[2] = {1, -1};
+
+
+	for(int square=0; square<64; square++) {
+		pawnAttacks[square][0]=0;
+		pawnAttacks[square][0] |= destination(square, offsetUpLeft) != 64 ? squareToSquareBB(destination(square, offsetUpLeft)) : 0;
+		pawnAttacks[square][0] |= destination(square, offsetUpRight) != 64 ? squareToSquareBB(destination(square, offsetUpRight)) : 0;
+		pawnAttacks[square][1] |= destination(square, offsetDownLeft) != 64 ? squareToSquareBB(destination(square, offsetDownLeft)) : 0;
+		pawnAttacks[square][1] |= destination(square, offsetDownRight) != 64 ? squareToSquareBB(destination(square, offsetDownRight)) : 0;
+	}
+
+	int knightOffsets[8][2] = { {-2, -1}, {-2, 1}, {-1, -2}, {-1, 2}, {1, -2}, {1, 2}, {2, -1}, {2, 1}};
+
+	for(int square=0; square<64; square++) {
+		knightAttacks[square] = 0;
+		for(int j=0; j<8; j++)
+			knightAttacks[square] |= destination(square, knightOffsets[j]) != 64 ? squareToSquareBB(destination(square, knightOffsets[j])) : 0;
+	}
+
+	int kingOffsets[8][2] = { {-1,-1}, {-1,0}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1, 1}};
+
+	for(int square=0; square<64; square++) {
+		kingAttacks[square] = 0;
+		for(int j=0; j<8; j++)
+			kingAttacks[square] |=  destination(square, kingOffsets[j]) != 64 ? squareToSquareBB(destination(square, kingOffsets[j])) : 0;
+	}
+
+
+
+	for(int square=0; square<64; square++)
+	{
+		uint64_t occupancy = 0;
+		uint64_t edge = ((FILE_BB[0] | FILE_BB[7]) & ~FILE_BB[fileFromSquare(square)])
+				| ((RANK_BB[0] | RANK_BB[7]) & ~ RANK_BB[rankFromSquare(square)]);
+
+		bishopMasks[square] = diagonalAttacks(square, 0) & ~ edge;
+
+		do
+		{
+			bishopAttacks[square][pext(occupancy, bishopMasks[square])] = diagonalAttacks(square, occupancy);
+			occupancy= (occupancy - bishopMasks[square]) & bishopMasks[square];
+		}
+		while(occupancy);
+
+		occupancy = 0;
+		rookMasks[square] = straightAttacks(square, 0) & ~ edge;
+
+		do
+		{
+			rookAttacks[square][pext(occupancy, rookMasks[square])] = straightAttacks(square, occupancy);
+			occupancy= (occupancy - rookMasks[square]) & rookMasks[square];
+		}
+		while(occupancy);
+	}
+
+	for(int square=0; square<63; square++)
+	{
+		for(int square2=square+1; square2<64; square2++)
+		{
+			betweenBB[square][square2] = 0;
+			if(bishopAttacks[square][0] & squareToSquareBB(square2))
+			{
+				if(!((square2 -square)  % 7))
+					for(int i=0;i<=(square2 - square) / 7; i++)
+						betweenBB[square][square2] |= squareToSquareBB(square + 7*i);
+				if(!((square2 -square)  % 9))
+					for(int i=0;i<=(square2 - square) / 9; i++)
+						betweenBB[square][square2] |= squareToSquareBB(square + 9*i);
+			}
+			if(rookAttacks[square][0] & squareToSquareBB(square2))
+			{
+				if(!((square2 -square)  % 8))
+					for(int i=0;i<=(square2 - square) / 8; i++)
+						betweenBB[square][square2] |= squareToSquareBB(square + 8*i);
+				else
+					for(int i=0;i<=(square2 - square); i++)
+						betweenBB[square][square2] |= squareToSquareBB(square + i);
+			}
+			betweenBB[square2][square] = betweenBB[square][square2];
+		}
+	}
+	for(int i=0; i<65; i++)
+	{
+		betweenBB[i][64] = ~ 0;
+		betweenBB[64][i] = ~ 0;
+	}
+}
+
+int makeMove(Board *b, Move *m)
+{
+	m->epSquareBefore = b->epSquare;
+	m->castlingRooksBefore = b->castlingRooks;
+	m->checkersBefore = b->checkers;
+
+	b->epSquare=0;
+	if(!m->castles)
+	{
+		b->pieces[m->piece][b->us] ^= m->from;
+		b->pieces[m->pieceAfter][b->us] |= m->to;
+		b->allPieces[b->us] ^= m->from;
+		b->allPieces[b->us] |= m->to;
+
+		if(m->captures)
+		{
+			b->pieces[m->capturedPiece][1-b->us] ^=  m->to;
+			b->allPieces[1-b->us] ^= m->to;
+			b->castlingRooks &= ~ m->to;
+		}
+
+		if(m->enPassant)
+		{
+			uint64_t capturedPawn = ~ (b->us ? m->to << 8 : m->to >> 8);
+			b->pieces[1][1-b->us] &= capturedPawn;
+			b->allPieces[1-b->us] &= capturedPawn;
+			b->checkers = checkers(b, 1-b->us);
+
+		}
+		else
+			b->checkers = m->checkers;
+
+		if(checkers(b, b->us))
+		{
+			b->us = 1 - b->us;
+			undoMove(b, m);
+			return 0;
+		}
+
+		b->castlingRooks &= ~ m->from;
+
+		if(!m->piece)
+			b->castlingRooks &= (b->us ? ~ RANK_BB[7] : ~ RANK_BB[0]);
+
+		if((m->twoSquarePawnMove) &&
+				(m->to & (((b->pieces[1][1-b->us] & ~ FILE_BB[7])<< 1) | ((b->pieces[1][1-b->us] & ~ FILE_BB[0]) >> 1))))
+			b->epSquare = b->us ? m->to << 8 : m->to >> 8;
+	}
+	else
+	{
+
+		b->pieces[4][b->us] ^= m->to;
+		b->pieces[0][b->us] = (m->castles == 1) ? (b->us ? squareToSquareBB(58) : squareToSquareBB(2)) : (b->us ? squareToSquareBB(62) : squareToSquareBB(6));
+		b->pieces[4][b->us] |= (m->castles == 1) ? (b->us ? squareToSquareBB(59) : squareToSquareBB(3)) : (b->us ? squareToSquareBB(61) : squareToSquareBB(5));
+		b->allPieces[b->us] ^= (m->to | m->from);
+		b->allPieces[b->us] |= b->pieces[0][b->us] | b->pieces[4][b->us];
+		b->castlingRooks &= (b->us ? ~ RANK_BB[7] : ~ RANK_BB[0]);
+
+		if(attacked(b, betweenBB[squareBBToSquare(m->from)][squareBBToSquare(b->pieces[0][b->us])], b->us))
+		{
+			b->us = 1 - b->us;
+			undoMove(b,m);
+			return 0;
+		}
+		else
+		{
+			b->checkers = checkers(b, 1-b->us);
+		}
+	}
+
+	b->us = 1 - b->us;
+
+
+	return 1;
+
+}
+
+void undoMove(Board *b, Move *m)
+{
+	b->us = 1 - b->us;
+
+	if(!m->castles)
+	{
+		b->pieces[m->piece][b->us] |= m->from;
+		b->pieces[m->pieceAfter][b->us] ^= m->to;
+		b->allPieces[b->us] |= m->from;
+		b->allPieces[b->us] ^= m->to;
+		if(m->captures)
+		{
+			b->pieces[m->capturedPiece][1-b->us] |= m->to;
+			b->allPieces[1-b->us] |= m->to;
+		}
+		if(m->enPassant)
+		{
+			b->pieces[1][1-b->us] |= b->us ? m->to  << 8 : m->to >> 8;
+			b->allPieces[1-b->us] |= b->pieces[1][1-b->us];
+		}
+	}
+	else
+	{
+		uint64_t castledRook = (m->castles == 1) ? (b->us ? squareToSquareBB(59) : squareToSquareBB(3)) : (b->us ? squareToSquareBB(61) : squareToSquareBB(5));
+		b->pieces[0][b->us] = m->from;
+		b->pieces[4][b->us] ^= castledRook;
+		b->pieces[4][b->us] |= m->to;
+		b->allPieces[b->us] |= b->pieces[0][b->us] | b->pieces[4][b->us];
+	}
+
+	b->epSquare = m->epSquareBefore;
+	b->castlingRooks = m->castlingRooksBefore;
+	b->checkers = m->checkersBefore;
+}
+
+int posMakeMove(Position *p, Move *m)
+{
+	m->resetCountBefore = p->resetCount;
+	m->rMobAccrualBefore = p->rMobAccrual;
+
+	if(makeMove(&p->board, m))
+	{
+		p->plyCount++;
+		if((m->piece== 1) || (m->captures))
+			p->resetCount=0;
+		else
+			p->resetCount++;
+		return 1;
+	}
+	return 0;
+}
+
+
+void posUndoMove(Position *p, Move *m)
+{
+	undoMove(&p->board, m);
+	p->plyCount--;
+	p->resetCount = m->resetCountBefore;
+	p->rMobAccrual = m->rMobAccrualBefore;
+}
+
+void graphicBoard(Board* b, char* res) {
+	strcpy(res, "x x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\n\n");
+
+	for(int i=0;i<64;i++) {
+		uint64_t squareBB = squareToSquareBB(i);
+		if(squareBB & b->epSquare)
+			res[(7 - rankFromSquare(i))*16 + fileFromSquare(i)*2]='y';
+
+		for(int j=0;j<6;j++)
+			for(int k=0;k<2;k++)
+				if(squareBB & b->pieces[j][k])
+					res[(7 - rankFromSquare(i))*16 + fileFromSquare(i)*2] = Pieces[j+6*k];
+	}
+}
+
+
+void posToFen(Position* p, int isFRC, char* res) {
+
+
+	int currentPlace=0;
+
+
+	for(int i=7; i>-1; i--) {
+		int emptyCounter=0;
+		for(int j=0; j<8; j++)
+		{
+			int loop = 1;
+			for(int k=0; (k<6) && loop; k++)
+				for(int l=0;(l<2) && loop;l++)
+				{
+					if(squareToSquareBB(8*i +j) & p->board.pieces[k][l]) {
+						if(emptyCounter) {
+							res[currentPlace] = emptyCounter+'0';
+							emptyCounter = 0;
+							currentPlace++;
+						}
+						res[currentPlace] = Pieces[6*l+k];
+						currentPlace++;
+						loop = 0;
+					}
+				}
+			emptyCounter += loop;
+		}
+
+
+		if(emptyCounter)
+		{
+			res[currentPlace]=emptyCounter+'0';
+			currentPlace++;
+		}
+		if(i>0)
+			res[currentPlace]='/';
+		else
+			res[currentPlace]=' ';
+
+		currentPlace++;
+
+	}
+
+
+
+	res[currentPlace] = p->board.us ? 'b' : 'w';
+	currentPlace++;
+	res[currentPlace] = ' ';
+	currentPlace++;
+
+	if(p->board.castlingRooks)
+	{
+		if(isFRC)
+		{
+			uint64_t b = p->board.castlingRooks;
+			while(b)
+			{
+				int castlingRook = pop_lsb(&b);
+				int owner = (castlingRook < 8) ? 0 : 1;
+				res[currentPlace] = FileToUci[8*owner + fileFromSquare(castlingRook)];
+				currentPlace++;
+			}
+		}
+		else
+		{
+			int rookSquares[4] = {7, 0, 63, 56};
+			char castlingRight[4] = "KQkq";
+			for(int i=0;i<4;i++)
+				if(p->board.castlingRooks & squareToSquareBB(rookSquares[i]))
+				{
+					res[currentPlace]=castlingRight[i];
+					currentPlace++;
+				}
+		}
+	}
+	else
+	{
+		res[currentPlace] = '-';
+		currentPlace++;
+	}
+
+	res[currentPlace] = ' ';
+	currentPlace++;
+
+	if(p->board.epSquare)
+	{
+		res[currentPlace]= SquareToUci[squareBBToSquare(p->board.epSquare)][0];
+		currentPlace++;
+		res[currentPlace]= SquareToUci[squareBBToSquare(p->board.epSquare)][1];
+		currentPlace++;
+	}
+	else
+	{
+		res[currentPlace] = '-';
+		currentPlace++;
+	}
+
+	res[currentPlace] = ' ';
+	currentPlace++;
+
+	res[currentPlace] = p->resetCount;
+	currentPlace += sprintf(&res[currentPlace], "%d", p->resetCount);
+	res[currentPlace] =' ';
+	currentPlace++;
+	currentPlace += sprintf(&res[currentPlace], "%d", 1 + p->plyCount/2);
+	res[currentPlace] = ' ';
+	currentPlace++;
+
+	char rMob[8];
+	writeRMob(p->rMobAccrual, rMob);
+	sprintf(&res[currentPlace], "%s", rMob);
+
+
+}
+
+void fenToPos(char* fen, Position* p)
+{
+
+	for(int i=0;i<6;i++)
+		for(int j=0;j<2;j++)
+			p->board.pieces[i][j]=0;
+
+
+	p->board.allPieces[0]=0;
+	p->board.allPieces[1]=0;
+
+	p->board.epSquare=0;
+	p->board.castlingRooks=0;
+
+	p->board.us=0;
+
+	char* position = strtok(fen, " ");
+
+	int currentRank=7;
+	int currentFile=0;
+
+	while(*position != '\0')
+	{
+		if(isdigit(*position))
+			currentFile += *position - '0';
+		else
+		{
+			uint64_t newPiece;
+			switch(*position)
+			{
+			case '/':
+				currentRank--;
+				currentFile=0;
+				break;
+			case 'K':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[0][0] |= newPiece;
+				p->board.allPieces[0] |= newPiece;
+				currentFile++;
+				break;
+			case 'P':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[1][0] |= newPiece;
+				p->board.allPieces[0] |= newPiece;
+				currentFile++;
+				break;
+			case 'N':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[2][0] |= newPiece;
+				p->board.allPieces[0] |= newPiece;
+				currentFile++;
+				break;
+			case 'B':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[3][0] |= newPiece;
+				p->board.allPieces[0] |= newPiece;
+				currentFile++;
+				break;
+			case 'R':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[4][0] |= newPiece;
+				p->board.allPieces[0] |= newPiece;
+				currentFile++;
+				break;
+			case 'Q':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[5][0] |= newPiece;
+				p->board.allPieces[0] |= newPiece;
+				currentFile++;
+				break;
+				break;
+			case 'k':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[0][1] |= newPiece;
+				p->board.allPieces[1] |= newPiece;
+				currentFile++;
+				break;
+			case 'p':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[1][1] |= newPiece;
+				p->board.allPieces[1] |= newPiece;
+				currentFile++;
+				break;
+			case 'n':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[2][1] |= newPiece;
+				p->board.allPieces[1] |= newPiece;
+				currentFile++;
+				break;
+			case 'b':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[3][1] |= newPiece;
+				p->board.allPieces[1] |= newPiece;
+				currentFile++;
+				break;
+			case 'r':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[4][1] |= newPiece;
+				p->board.allPieces[1] |= newPiece;
+				currentFile++;
+				break;
+			case 'q':
+				newPiece = squareToSquareBB(8*currentRank + currentFile);
+				p->board.pieces[5][1] |= newPiece;
+				p->board.allPieces[1] |= newPiece;
+				currentFile++;
+				break;
+			}
+		}
+		position++;
+	}
+
+
+
+	char* side = strtok(NULL, " ");
+
+	if(side != NULL)
+		p->board.us = (*side == 'w') ? 0 : 1;
+
+	char* castling = strtok(NULL, " ");
+
+	if(castling != NULL)
+	{
+		int nTokens = strlen(castling);
+
+		for(int i=0; i < nTokens; i++)
+		{
+			int kingSquare;
+			switch(castling[i])
+			{
+			case 'A':
+				p->board.castlingRooks |= squareToSquareBB(0);
+				break;
+			case 'B':
+				p->board.castlingRooks |= squareToSquareBB(1);
+				break;
+			case 'C':
+				p->board.castlingRooks |= squareToSquareBB(2);
+				break;
+			case 'D':
+				p->board.castlingRooks |= squareToSquareBB(3);
+				break;
+			case 'E':
+				p->board.castlingRooks |= squareToSquareBB(4);
+				break;
+			case 'F':
+				p->board.castlingRooks |= squareToSquareBB(5);
+				break;
+			case 'G':
+				p->board.castlingRooks |= squareToSquareBB(6);
+				break;
+			case 'H':
+				p->board.castlingRooks |= squareToSquareBB(7);
+				break;
+			case 'a':
+				p->board.castlingRooks |= squareToSquareBB(0);
+				break;
+			case 'b':
+				p->board.castlingRooks |= squareToSquareBB(1);
+				break;
+			case 'c':
+				p->board.castlingRooks |= squareToSquareBB(2);
+				break;
+			case 'd':
+				p->board.castlingRooks |= squareToSquareBB(3);
+				break;
+			case 'e':
+				p->board.castlingRooks |= squareToSquareBB(4);
+				break;
+			case 'f':
+				p->board.castlingRooks |= squareToSquareBB(5);
+				break;
+			case 'g':
+				p->board.castlingRooks |= squareToSquareBB(6);
+				break;
+			case 'h':
+				p->board.castlingRooks |= squareToSquareBB(7);
+				break;
+			case 'K':
+				kingSquare =  ctz(p->board.pieces[0][0]);
+				for(int j=kingSquare+1; j<8; j++)
+					if(p->board.pieces[4][0] & squareToSquareBB(j))
+					{
+						p->board.castlingRooks |= squareToSquareBB(j);
+						break;
+					}
+				break;
+			case 'Q':
+				kingSquare =  ctz(p->board.pieces[0][0]);
+				for(int j=kingSquare-1; j>-1; j--)
+					if(p->board.pieces[4][0] & squareToSquareBB(j))
+					{
+						p->board.castlingRooks |= squareToSquareBB(j);
+						break;
+					}
+				break;
+			case 'k':
+				kingSquare =  ctz(p->board.pieces[0][1]);
+				for(int j=kingSquare+1; j<64; j++)
+					if(p->board.pieces[4][1] & squareToSquareBB(j))
+					{
+						p->board.castlingRooks |= squareToSquareBB(j);
+						break;
+					}
+				break;
+			case 'q':
+				kingSquare =  ctz(p->board.pieces[0][1]);
+				for(int j=kingSquare-1; j>55; j--)
+					if(p->board.pieces[4][1] & squareToSquareBB(j))
+					{
+						p->board.castlingRooks |= squareToSquareBB(j);
+						break;
+					}
+				break;
+
+			}
+		}
+	}
+
+	char* epSquare = strtok(NULL, " ");
+
+
+	if((epSquare != NULL) && (*epSquare != '-'))
+		p->board.epSquare = squareToSquareBB(uciToSquare(epSquare));
+
+
+	char* resetCount = strtok(NULL, " ");
+	char* moveCount = strtok(NULL, " ");
+	if(moveCount != NULL)
+		p->plyCount = 2 * (atoi(moveCount)-1);
+	if(resetCount != NULL)
+		p->resetCount= atoi(resetCount);
+
+	char* rMobAccrual = strtok(NULL, " ");
+	if(rMobAccrual != NULL)
+		p->rMobAccrual = parseRMob(rMobAccrual);
+
+	p->board.checkers = checkers(&p->board, p->board.us);
+
+}
+
+void moveToUci(Move* m, int isFRC, char* res)
+{
+	strncat(res,SquareToUci[squareBBToSquare(m->from)],2);
+	int destinationSquare = squareBBToSquare(m->to);
+	if(m->castles && (!isFRC))
+		switch(destinationSquare)
+		{
+		case 0:
+			destinationSquare=2;
+			break;
+		case 7:
+			destinationSquare=6;
+
+			break;
+		case 56:
+			destinationSquare=58;
+			break;
+		case 63:
+			destinationSquare=62;
+			break;
+		}
+	strncat(res,SquareToUci[destinationSquare],2);
+	if(m->piece==1)
+	{
+		switch(m->pieceAfter)
+		{
+		case 2:
+			strcat(res,"n");
+			break;
+		case 3:
+			strcat(res,"b");
+			break;
+		case 4:
+			strcat(res,"r");
+			break;
+		case 5:
+			strcat(res,"q");
+		}
+	}
+}
+
+int uciToSquare(char* uci)
+{
+	int square=0;
+	switch(*uci)
+	{
+	case 'b':
+		square=1;
+		break;
+	case 'c':
+		square=2;
+		break;
+	case 'd':
+		square=3;
+		break;
+	case 'e':
+		square=4;
+		break;
+	case 'f':
+		square=5;
+		break;
+	case 'g':
+		square=6;
+		break;
+	case 'h':
+		square=7;
+		break;
+	}
+	uci++;
+	square += 8*(*uci-'0'-1);
+	return square;
+}
+
+int parseRMob(char* rMob)
+{
+	int sign = (*rMob == '-') ? -1 : 1;
+
+	strtok(rMob, "g");
+
+	int objective = atoi(strtok(NULL, "."));
+
+	int notCheck = (*rMob == '0') ? 0 : 1;
+
+	return sign * (MAX_RMOB - 2*objective - notCheck);
+
+}
+
+void writeRMob(int rMob, char* res)
+{
+	int length=0;
+
+	if(rMob<0)
+	{
+		res[0]='-';
+		length++;
+	}
+	res[length]='g';
+	length++;
+	length += sprintf(&res[length], "%d", (MAX_RMOB - abs(rMob)) >> 1);
+	res[length]='.';
+	length++;
+	res[length] = (abs(rMob) & 1) ? '5' : '0';
+	length++;
+	res[length]='\0';
+
+}
+
+
+int attacked(Board* b, uint64_t squares, int us) //checks if a group of squares is attacked
+{
+
+
+	uint64_t occupancy = b->allPieces[0] | b->allPieces[1];
+
+	uint64_t squaresToCheck  =squares;
+
+	while(squaresToCheck)
+	{
+		int square = pop_lsb(&squaresToCheck);
+		if((pawnAttacks[square][us] & b->pieces[1][1-us]) | (knightAttacks[square] & b->pieces[2][1-us]) | (bishopAttacks[square][pext(occupancy,bishopMasks[square])] & (b->pieces[3][1-us] | b->pieces[5][1-us]))
+				| (rookAttacks[square][pext(occupancy,rookMasks[square])] & (b->pieces[4][1-us] | b->pieces[5][1-us])) | (kingAttacks[square] & b->pieces[0][1-us]))
+			return 1;
+	}
+
+	return 0;
+}
+
+uint64_t checkers(Board* b, int us) //checkers on a board
+{
+
+
+	uint64_t occupancy = b->allPieces[0] | b->allPieces[1];
+
+	uint64_t square  = squareBBToSquare(b->pieces[0][us]);
+
+
+	return (pawnAttacks[square][us] & b->pieces[1][1-us]) | (knightAttacks[square] & b->pieces[2][1-us]) | (bishopAttacks[square][pext(occupancy,bishopMasks[square])] & (b->pieces[3][1-us] | b->pieces[5][1-us]))
+				| (rookAttacks[square][pext(occupancy,rookMasks[square])] & (b->pieces[4][1-us] | b->pieces[5][1-us])) | (kingAttacks[square] & b->pieces[0][1-us]);
+
+}
+
+uint64_t checkersAfterMove(Board *b, Move *m) //assumes m is not en passant or castling
+{
+	uint64_t occupancy = (b->allPieces[b->us] ^ (m->from | m->to)) | b->allPieces[1-b->us];
+
+	uint64_t square = squareBBToSquare(b->pieces[0][1-b->us]);
+
+	b->pieces[m->piece][b->us] ^= m->from;
+
+	b->pieces[m->pieceAfter][b->us] |= m->to;
+
+	uint64_t res = (pawnAttacks[square][1-b->us] & b->pieces[1][b->us]) | (knightAttacks[square] & b->pieces[2][b->us]) | (bishopAttacks[square][pext(occupancy,bishopMasks[square])] & (b->pieces[3][b->us] | b->pieces[5][b->us]))
+			| (rookAttacks[square][pext(occupancy,rookMasks[square])] & (b->pieces[4][b->us] | b->pieces[5][b->us]));
+
+	b->pieces[m->piece][b->us] |= m->from;
+
+	b->pieces[m->pieceAfter][b->us] ^= m->to;
+
+	return res;
+}
+
+void uciToMove(char* uci, Position* p, int isFRC, Move *m)
+{
+	m->castles = 0;
+	m->twoSquarePawnMove = 0;
+	m->enPassant = 0;
+	m->piece=6;
+	m->capturedPiece=6;
+
+	if(!isFRC)
+	{
+		if(!strcmp(uci, "e1g1") && (p->board.pieces[0][0] & squareToSquareBB(4)))
+		{
+			m->from = squareToSquareBB(4);
+			m->to = squareToSquareBB(7);
+			goto special_work;
+		}
+		if(!strcmp(uci, "e1c1") && (p->board.pieces[0][0] & squareToSquareBB(4)))
+		{
+			m->from = squareToSquareBB(4);
+			m->to = squareToSquareBB(0);
+			goto special_work;
+		}
+		if(!strcmp(uci, "e8g8") && (p->board.pieces[0][1] & squareToSquareBB(60)))
+		{
+			m->from = squareToSquareBB(60);
+			m->to = squareToSquareBB(63);
+			goto special_work;
+		}
+		if(!strcmp(uci, "e8c8") && (p->board.pieces[0][1] & squareToSquareBB(60)))
+		{
+			m->from = squareToSquareBB(60);
+			m->to = squareToSquareBB(56);
+			goto special_work;
+		}
+	}
+
+	char square[2];
+	strncpy(square, uci, 2);
+	m->from = squareToSquareBB(uciToSquare(square));
+	strncpy(square,uci+2,2);
+	m->to = squareToSquareBB(uciToSquare(square));
+
+	special_work:
+
+	//fill the needed information on the board
+
+	for(int i=0; i<6; i++)
+	{
+		if(p->board.pieces[i][p->board.us] & m->from) {
+			m->piece= i;
+			break;
+		}
+	}
+
+	m->castlingRooksBefore = p->board.castlingRooks;
+	m->resetCountBefore = p->resetCount;
+	m->rMobAccrualBefore = p->rMobAccrual;
+	m->epSquareBefore = p->board.epSquare;
+	m->captures = m->to & p->board.allPieces[1-p->board.us];
+
+	if(m->captures)
+	{
+		for(int i=1; i<6; i++)
+
+			if(p->board.pieces[i][1-p->board.us] & m->to) {
+				m->capturedPiece = i;
+				break;
+			}
+	}
+	if(strlen(uci)==5)
+	{
+		switch(uci[4])
+		{
+		case 'q':
+			m->pieceAfter = 5;
+			break;
+		case 'r':
+			m->pieceAfter = 4;
+			break;
+		case 'b':
+			m->pieceAfter = 3;
+			break;
+		case 'n':
+			m->pieceAfter = 2;
+			break;
+		}
+	}
+	else
+	{
+		m->pieceAfter = m->piece;
+	}
+	if((p->board.pieces[0][p->board.us] & m->from) && (p->board.pieces[4][p->board.us] & m->to))
+		m->castles = (m->to < m->from ? 1 : 2);
+
+	if(m->to & p->board.epSquare)
+	{
+		m->enPassant = 1;
+	}
+
+	if((m->piece == 1) && !m->enPassant && !m->captures && (abs(squareBBToSquare(m->to) - squareBBToSquare(m->from)) != 8))
+			m->twoSquarePawnMove = 1;
+
+	if(m->to & p->board.epSquare)
+	{
+		m->enPassant = 1;
+	}
+
+
+	if(!m->enPassant)
+		m->checkers = checkersAfterMove(&p->board, m);
+	else
+		m->checkers = 0;
+
+}
+
+int isBoardConsistent(Board* b)
+{
+	uint64_t correctAllPieces[2] = {0, 0};
+
+	int res=1;
+
+	for(int i=0;i<6;i++)
+		for(int j=0;j<2;j++)
+			correctAllPieces[j] |= b->pieces[i][j];
+
+	if((correctAllPieces[0] != b->allPieces[0]) || (correctAllPieces[1] != b->allPieces[1]))
+	{
+		printf("Issue with all pieces\n");
+		res=0;
+	}
+
+	if(b->checkers != checkers(b, b->us))
+	{
+		printf("Issue with is check\n");
+		res=0;
+	}
+
+
+	if(b->castlingRooks & ~(((b->pieces[4][0] & RANK_BB[0])) | (b->pieces[4][1] | RANK_BB[7])))
+	{
+		printf("Issue with is castling rooks\n");
+		res=0;
+	}
+
+
+
+	return res;
+}
+
+void graphicBitboard(uint64_t bitboard, char* res)
+{
+	strcpy(res, "x x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\n\n");
+	uint64_t b = bitboard;
+	while(b)
+	{
+		int square = pop_lsb(&b);
+		res[(7 - rankFromSquare(square))*16 + fileFromSquare(square)*2] = 'o';
+	}
+}
+
+uint64_t pinners(Board* b, int square, int us)
+{
+	uint64_t occupancy = (b->allPieces[0] | b->allPieces[1]) ^ squareToSquareBB(square);
+
+	uint64_t kingSquare  = squareBBToSquare(b->pieces[0][us]);
+
+	return ~b->checkers & ((bishopAttacks[kingSquare][pext(occupancy,bishopMasks[kingSquare])] & (b->pieces[3][1-us] | b->pieces[5][1-us]))
+					| (rookAttacks[kingSquare][pext(occupancy,rookMasks[kingSquare])] & (b->pieces[4][1-us] | b->pieces[5][1-us])));
+
+
+}
+
