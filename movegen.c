@@ -220,7 +220,7 @@ evasions:
 
 		//Captures
 
-		uint64_t attacks = goodDestinations & pawnAttacks[square][b->us] & b->allPieces[1-b->us];
+		uint64_t attacks = goodDestinations & pawnAttacks[square][b->us] & b->allPieces[1-b->us]  & validTargets;
 		while(attacks)
 		{
 			uint64_t to = squareToSquareBB(pop_lsb(&attacks));

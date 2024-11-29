@@ -229,7 +229,7 @@ int makeMove(Board *b, Move *m)
 		else
 			b->checkers = m->checkers;
 
-		if(checkers(b, b->us))
+		if(!m->safe && checkers(b, b->us))
 		{
 			b->us = 1 - b->us;
 			undoMove(b, m);
