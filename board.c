@@ -208,8 +208,7 @@ int makeMove(Board *b, Move *m)
 	{
 		b->pieces[m->piece][b->us] ^= m->from;
 		b->pieces[m->pieceAfter][b->us] |= m->to;
-		b->allPieces[b->us] ^= m->from;
-		b->allPieces[b->us] |= m->to;
+		b->allPieces[b->us] ^= ( m->from | m->to);
 
 		if(m->captures)
 		{
@@ -298,6 +297,7 @@ void undoMove(Board *b, Move *m)
 	else
 	{
 		uint64_t castledRook = (m->castles == 1) ? (b->us ? squareToSquareBB(59) : squareToSquareBB(3)) : (b->us ? squareToSquareBB(61) : squareToSquareBB(5));
+		b->allPieces[b->us] ^= (b->pieces[0][b->us] | castledRook);
 		b->pieces[0][b->us] = m->from;
 		b->pieces[4][b->us] ^= castledRook;
 		b->pieces[4][b->us] |= m->to;

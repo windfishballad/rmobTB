@@ -47,12 +47,36 @@ int generate(Board* b, Move* move)
 		goto multicheck;
 	}
 
+
+
 	// Castling
+
+	uint64_t castlingRooks = b->castlingRooks & (b->us ? RANK_BB[7] : RANK_BB[0]);
+
+	while(castlingRooks)
+	{
+		int square = pop_lsb(&castlingRooks);
+		uint64_t to = squareToSquareBB(square);
+		if(!((betweenBB[kingSquare][square] ^ b->pieces[0][b->us] ^ to) & occupancy))
+		{
+			m->from = b->pieces[0][b->us];
+			m->to = to;
+			m->castles = (square < kingSquare ? 1 : 2);
+			m->safe = 0;
+			count++;
+			m++;
+		}
+	}
 
 
 evasions:
 
+	uint64_t bishopAttacksFromTheirKing = bishopAttacks[theirKingSquare][pext(occupancy,bishopMasks[theirKingSquare])];
+	uint64_t rookAttacksFromTheirKing = rookAttacks[theirKingSquare][pext(occupancy,rookMasks[theirKingSquare])];
+
 	//Queen moves
+
+	uint64_t checkingSquares =  bishopAttacksFromTheirKing | rookAttacksFromTheirKing ;
 
 	while(pieces)
 	{
@@ -60,6 +84,7 @@ evasions:
 		int pinner = squareBBToSquare(pinners(b, square, b->us));
 		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
 		uint64_t from = squareToSquareBB(square);
+
 		uint64_t attacks = goodDestinations & (bishopAttacks[square][pext(occupancy,bishopMasks[square])] | rookAttacks[square][pext(occupancy,rookMasks[square])]) & validTargets;
 		while(attacks)
 		{
@@ -80,7 +105,7 @@ evasions:
 						break;
 					}
 			}
-			m->checkers=checkersAfterMove(b, m);
+			m->checkers=m->to & checkingSquares;
 			count++;
 			m++;
 		}
@@ -91,6 +116,8 @@ evasions:
 
 	//Rook moves
 
+	checkingSquares = rookAttacksFromTheirKing;
+
 	pieces=b->pieces[4][b->us];
 
 	while(pieces)
@@ -99,6 +126,8 @@ evasions:
 		uint64_t from = squareToSquareBB(square);
 		int pinner = squareBBToSquare(pinners(b, square, b->us));
 		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+
+		uint64_t discoveryCheck = bishopAttacks[theirKingSquare][pext(occupancy & ~from,bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]);
 		uint64_t attacks = goodDestinations & rookAttacks[square][pext(occupancy,rookMasks[square])] & validTargets;
 		while(attacks)
 		{
@@ -119,7 +148,7 @@ evasions:
 						break;
 					}
 			}
-			m->checkers = checkersAfterMove(b,m);
+			m->checkers = (checkingSquares & m->to) | discoveryCheck;
 			count++;
 			m++;
 		}
@@ -127,6 +156,8 @@ evasions:
 
 
 	//Bishop moves
+
+	checkingSquares = bishopAttacksFromTheirKing;
 
 	pieces=b->pieces[3][b->us];
 
@@ -136,6 +167,7 @@ evasions:
 		uint64_t from = squareToSquareBB(square);
 		int pinner = squareBBToSquare(pinners(b, square, b->us));
 		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		uint64_t discoveryCheck = rookAttacks[theirKingSquare][pext(occupancy & ~from,rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us]);
 		uint64_t attacks = goodDestinations & bishopAttacks[square][pext(occupancy,bishopMasks[square])] & validTargets;
 		while(attacks)
 		{
@@ -156,7 +188,7 @@ evasions:
 						break;
 					}
 			}
-			m->checkers = checkersAfterMove(b,m);
+			m->checkers = (checkingSquares & m->to) | discoveryCheck;
 			count++;
 			m++;
 		}
@@ -167,6 +199,8 @@ evasions:
 
 	// Knight moves
 
+	checkingSquares = knightAttacks[theirKingSquare];
+
 	pieces=b->pieces[2][b->us];
 
 	while(pieces)
@@ -175,6 +209,7 @@ evasions:
 		uint64_t from = squareToSquareBB(square);
 		uint64_t pinner = pinners(b, square, b->us);
 		uint64_t attacks = pinner ? 0 : knightAttacks[square] & validTargets;
+		uint64_t discoveryCheck = (rookAttacks[theirKingSquare][pext(occupancy & ~from,rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us])) | (bishopAttacks[theirKingSquare][pext(occupancy & ~from,bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]));
 		while(attacks)
 		{
 			m->from = from;
@@ -194,7 +229,7 @@ evasions:
 						break;
 					}
 			}
-			m->checkers = checkersAfterMove(b,m);
+			m->checkers = (checkingSquares & m->to) | discoveryCheck;
 			count++;
 			m++;
 		}
@@ -255,7 +290,7 @@ evasions:
 
 		attacks = goodDestinations & (b->us ? from >> 8 : from << 8) & ~ occupancy & validTargets;
 
-		while(attacks)
+		if(attacks)
 		{
 			uint64_t to = squareToSquareBB(pop_lsb(&attacks));
 			for(int j=5; j>1; j--)

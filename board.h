@@ -157,5 +157,6 @@ uint64_t checkersAfterMove(Board *b, Move *m);
 
 uint64_t pinners(Board* b, int square, int us);
 
+uint64_t checkersAfterMove(Board *b, Move *m);
 
 #endif /* BOARD_H_ */
