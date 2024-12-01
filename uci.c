@@ -65,16 +65,40 @@ void uciloop()
 			fenToPos(ptr, &p);
 
 		}
+
+		if(strStartsWith(str, "castlingRooks"))
+		{
+			graphicBitboard(p.board.castlingRooks, response);
+			printf("%s\n", response);
+			*response='\0';
+
+		}
+
 		if(strStartsWith(str, "perft"))
 		{
 
 			ptr = strtok(str, " ");
 			ptr = strtok(NULL, " ");
 			clock_t start = clock();
-			//printf("%" PRIu64 "\n", perft(&p.board, atoi(ptr), response));
+			uint64_t n = perftRoot(&p.board, atoi(ptr), response);
 			printf("%" PRIu64 "\n", perftRoot(&p.board, atoi(ptr), response));
 			double time = ((double) (clock() - start)) / CLOCKS_PER_SEC;
+			printf("%s\n", response);
+			printf("%" PRIu64 "\n",n);
 			printf("Time taken: %f seconds\n", time);
+
+			*response = '\0';
+
+		}
+		if(strStartsWith(str, "betweenBB"))
+		{
+
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			int square1 = atoi(ptr);
+			ptr = strtok(NULL, " ");
+			int square2 = atoi(ptr);
+			graphicBitboard(betweenBB[square1][square2], response);
 			printf("%s\n", response);
 			*response = '\0';
 
@@ -82,7 +106,7 @@ void uciloop()
 		if(strStartsWith(str, "print"))
 		{
 
-			posToFen(&p, 0, response);
+			posToFen(&p, 1, response);
 			printf("%s\n", response);
 			*response='\0';
 		}

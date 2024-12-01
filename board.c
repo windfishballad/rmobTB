@@ -37,7 +37,7 @@ const char SquareToUci[64][2] = {"a1","b1","c1","d1","e1","f1","g1","h1", "a2", 
 		"e5", "f5", "g5", "h5", "a6", "b6", "c6", "d6", "e6", "f6", "g6", "h6", "a7", "b7", "c7", "d7", "e7", "f7", "g7", "h7",
 		"a8", "b8", "c8", "d8", "e8", "f8", "g8", "h8"};
 
-const char FileToUci[16] = "ABCDEFGHabcdegfh";
+const char FileToUci[16] = "ABCDEFGHabcdefgh";
 
 const char Pieces[12] = "KPNBRQkpnbrq";
 
@@ -621,28 +621,28 @@ void fenToPos(char* fen, Position* p)
 				p->board.castlingRooks |= squareToSquareBB(7);
 				break;
 			case 'a':
-				p->board.castlingRooks |= squareToSquareBB(0);
+				p->board.castlingRooks |= squareToSquareBB(56);
 				break;
 			case 'b':
-				p->board.castlingRooks |= squareToSquareBB(1);
+				p->board.castlingRooks |= squareToSquareBB(57);
 				break;
 			case 'c':
-				p->board.castlingRooks |= squareToSquareBB(2);
+				p->board.castlingRooks |= squareToSquareBB(58);
 				break;
 			case 'd':
-				p->board.castlingRooks |= squareToSquareBB(3);
+				p->board.castlingRooks |= squareToSquareBB(59);
 				break;
 			case 'e':
-				p->board.castlingRooks |= squareToSquareBB(4);
+				p->board.castlingRooks |= squareToSquareBB(60);
 				break;
 			case 'f':
-				p->board.castlingRooks |= squareToSquareBB(5);
+				p->board.castlingRooks |= squareToSquareBB(61);
 				break;
 			case 'g':
-				p->board.castlingRooks |= squareToSquareBB(6);
+				p->board.castlingRooks |= squareToSquareBB(62);
 				break;
 			case 'h':
-				p->board.castlingRooks |= squareToSquareBB(7);
+				p->board.castlingRooks |= squareToSquareBB(63);
 				break;
 			case 'K':
 				kingSquare =  ctz(p->board.pieces[0][0]);
