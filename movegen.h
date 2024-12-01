@@ -19,6 +19,8 @@ void printMoves(Move* m, int count, char* s);
 
 uint64_t perftPrint(Board* b, int n, char* str);
 
+uint64_t perftRoot(Board* b, int n, char* str);
+
 uint64_t perft(Board* b, int n);
 
 

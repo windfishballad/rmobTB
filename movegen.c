@@ -56,12 +56,41 @@ int generate(Board* b, Move* move)
 	while(castlingRooks)
 	{
 		int square = pop_lsb(&castlingRooks);
+		m->castles = (square < kingSquare ? 1 : 2);
+		int leftMost, rightMost;
+		if(m->castles == 1)
+		{
+			if(b->us)
+			{
+				leftMost = min(square, 58);
+				rightMost = max(kingSquare, 59);
+			}
+			else
+			{
+				leftMost = min(square, 2);
+				rightMost = max(kingSquare, 3);
+			}
+		}
+		else
+		{
+			if(b->us)
+			{
+				leftMost = min(kingSquare, 61);
+				rightMost = max(square, 62);
+			}
+			else
+			{
+				leftMost = min(kingSquare, 5);
+				rightMost = max(square, 6);
+			}
+		}
+
 		uint64_t to = squareToSquareBB(square);
-		if(!((betweenBB[kingSquare][square] ^ b->pieces[0][b->us] ^ to) & occupancy))
+		if(!((betweenBB[leftMost][rightMost] ^ b->pieces[0][b->us] ^ to) & occupancy))
 		{
 			m->from = b->pieces[0][b->us];
 			m->to = to;
-			m->castles = (square < kingSquare ? 1 : 2);
+
 			m->safe = 0;
 			count++;
 			m++;
@@ -546,7 +575,7 @@ uint64_t perft(Board* b, int n)
 	{
 		for(int i=0; i<count; i++)
 		{
-			if(0 && m[i].safe)
+			if(m[i].safe)
 				res++;
 			else
 			{
@@ -576,4 +605,28 @@ uint64_t perft(Board* b, int n)
 
 }
 
+uint64_t perftRoot(Board* b, int n, char* str)
+{
+	Move m[256];
+	char s[6];
+
+	int count = generate(b, m);
+	uint64_t total = 0;
+
+	for(int i=0; i<count; i++)
+	{
+		if(makeMove(b, &m[i]))
+		{
+			uint64_t res = perft(b, n-1);
+			moveToUci(&m[i], 1, s);
+			str += sprintf(str, "%s : %" PRIu64 "\n", s, res);
+			*s='\0';
+			undoMove(b, &m[i]);
+			total +=res;
+		}
+	}
+
+	return total;
+
+}
 

@@ -72,10 +72,10 @@ void uciloop()
 			ptr = strtok(NULL, " ");
 			clock_t start = clock();
 			//printf("%" PRIu64 "\n", perft(&p.board, atoi(ptr), response));
-			printf("%" PRIu64 "\n", perft(&p.board, atoi(ptr)));
+			printf("%" PRIu64 "\n", perftRoot(&p.board, atoi(ptr), response));
 			double time = ((double) (clock() - start)) / CLOCKS_PER_SEC;
 			printf("Time taken: %f seconds\n", time);
-			//printf("%s\n", response);
+			printf("%s\n", response);
 			*response = '\0';
 
 		}

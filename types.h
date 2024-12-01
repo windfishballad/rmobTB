@@ -34,4 +34,14 @@ inline int pop_lsb(uint64_t* b)
 	return res;
 }
 
+inline int min(int a, int b)
+{
+	return (a < b) ? a : b;
+}
+
+inline int max(int a, int b)
+{
+	return (a > b) ? a : b;
+}
+
 #endif /* TYPES_H_ */
