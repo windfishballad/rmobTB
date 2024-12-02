@@ -42,18 +42,21 @@ void uciloop()
 		{
 			graphicBoard(&p.board, response);
 			printf("%s\n", response);
+			fflush(stdout);
 			*response='\0';
 		}
 		if(strStartsWith(str, "checkers"))
 		{
 			graphicBitboard(p.board.checkers, response);
 			printf("%s\n", response);
+			fflush(stdout);
 			*response='\0';
 		}
 		if(strStartsWith(str, "allPieces"))
 		{
 			graphicBitboard(p.board.allPieces[1] | p.board.allPieces[1], response);
 			printf("%s\n", response);
+			fflush(stdout);
 			*response='\0';
 
 		}
@@ -70,6 +73,7 @@ void uciloop()
 		{
 			graphicBitboard(p.board.castlingRooks, response);
 			printf("%s\n", response);
+			fflush(stdout);
 			*response='\0';
 
 		}
@@ -79,13 +83,14 @@ void uciloop()
 
 			ptr = strtok(str, " ");
 			ptr = strtok(NULL, " ");
-			clock_t start = clock();
+			//clock_t start = clock();
 			uint64_t n = perftRoot(&p.board, atoi(ptr), response);
-			printf("%" PRIu64 "\n", perftRoot(&p.board, atoi(ptr), response));
-			double time = ((double) (clock() - start)) / CLOCKS_PER_SEC;
-			printf("%s\n", response);
+			//printf("%" PRIu64 "\n", perftRoot(&p.board, atoi(ptr), response));
+			//double time = ((double) (clock() - start)) / CLOCKS_PER_SEC;
+			//printf("%s\n", response);
 			printf("%" PRIu64 "\n",n);
-			printf("Time taken: %f seconds\n", time);
+			//printf("Time taken: %f seconds\n", time);
+			fflush(stdout);
 
 			*response = '\0';
 
@@ -100,6 +105,7 @@ void uciloop()
 			int square2 = atoi(ptr);
 			graphicBitboard(betweenBB[square1][square2], response);
 			printf("%s\n", response);
+			fflush(stdout);
 			*response = '\0';
 
 		}
@@ -108,6 +114,7 @@ void uciloop()
 
 			posToFen(&p, 1, response);
 			printf("%s\n", response);
+			fflush(stdout);
 			*response='\0';
 		}
 		if(strStartsWith(str, "allmoves"))
@@ -117,6 +124,7 @@ void uciloop()
 			printf("%d\n", n);
 		    printMoves(moves, n, response);
 			printf("%s\n", response);
+			fflush(stdout);
 			*response='\0';
 		}
 		if(strStartsWith(str, "move"))
@@ -131,6 +139,7 @@ void uciloop()
 				printf("%d\n", squareBBToSquare(m.to & p.board.allPieces[1-p.board.us]));
 				posMakeMove(&p, &m);
 				printf("%d\n", isBoardConsistent(&p.board));
+				fflush(stdout);
 				ptr = strtok(NULL, " ");
 			}
 		}
@@ -138,6 +147,7 @@ void uciloop()
 		{
 			posUndoMove(&p, &m);
 			printf("%d\n", isBoardConsistent(&p.board));
+			fflush(stdout);
 		}
 	}
 }

@@ -19,6 +19,7 @@
 
 int main(int argc, char** argv) {
 	printf("Reset mobility tablebase generator by windfishballad\n");
+	fflush(stdout);
 
 	initAttacks();
 

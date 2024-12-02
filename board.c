@@ -171,7 +171,7 @@ void initAttacks() {
 			betweenBB[square][square2] = 0;
 			if(bishopAttacks[square][0] & squareToSquareBB(square2))
 			{
-				if(!((square2 -square)  % 7))
+				if(!((square2 -square)  % 7) & (square != 0 || square2 != 63))
 					for(int i=0;i<=(square2 - square) / 7; i++)
 						betweenBB[square][square2] |= squareToSquareBB(square + 7*i);
 				if(!((square2 -square)  % 9))
