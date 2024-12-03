@@ -95,6 +95,23 @@ void uciloop()
 			*response = '\0';
 
 		}
+		if(strStartsWith(str, "rootPerft"))
+				{
+
+					ptr = strtok(str, " ");
+					ptr = strtok(NULL, " ");
+					//clock_t start = clock();
+					uint64_t n = perftRoot(&p.board, atoi(ptr), response);
+					printf("%" PRIu64 "\n", perftRoot(&p.board, atoi(ptr), response));
+					//double time = ((double) (clock() - start)) / CLOCKS_PER_SEC;
+					printf("%s\n", response);
+					printf("%" PRIu64 "\n",n);
+					//printf("Time taken: %f seconds\n", time);
+					fflush(stdout);
+
+					*response = '\0';
+
+				}
 		if(strStartsWith(str, "betweenBB"))
 		{
 
@@ -121,8 +138,7 @@ void uciloop()
 		{
 			Move moves[250];
 			int n = generate(&p.board, moves);
-			printf("%d\n", n);
-		    printMoves(moves, n, response);
+			printf("%d\n", printMoves(&p.board, moves, n, response));
 			printf("%s\n", response);
 			fflush(stdout);
 			*response='\0';

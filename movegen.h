@@ -15,7 +15,7 @@
 
 int generate(Board* b, Move* m);
 
-void printMoves(Move* m, int count, char* s);
+int printMoves(Board* b, Move* m, int count, char* s);
 
 uint64_t perftPrint(Board* b, int n, char* str);
 

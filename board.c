@@ -195,6 +195,10 @@ void initAttacks() {
 		betweenBB[i][64] = ~ 0;
 		betweenBB[64][i] = ~ 0;
 	}
+	for(int i=0; i<64; i++)
+	{
+		betweenBB[i][i] = squareToSquareBB(i);
+	}
 }
 
 int makeMove(Board *b, Move *m)
@@ -253,6 +257,7 @@ int makeMove(Board *b, Move *m)
 		b->allPieces[b->us] ^= (m->to | m->from);
 		b->allPieces[b->us] |= b->pieces[0][b->us] | b->pieces[4][b->us];
 		b->castlingRooks &= (b->us ? ~ RANK_BB[7] : ~ RANK_BB[0]);
+
 
 		if(attacked(b, betweenBB[squareBBToSquare(m->from)][squareBBToSquare(b->pieces[0][b->us])], b->us))
 		{
@@ -819,7 +824,7 @@ int attacked(Board* b, uint64_t squares, int us) //checks if a group of squares 
 {
 
 
-	uint64_t occupancy = b->allPieces[0] | b->allPieces[1];
+	uint64_t occupancy = (b->allPieces[0] | b->allPieces[1]) & ~squares;
 
 	uint64_t squaresToCheck  =squares;
 

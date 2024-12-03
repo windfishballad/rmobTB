@@ -491,14 +491,28 @@ multicheck:
 
 
 
-void printMoves(Move *m, int count, char* s)
+int printMoves(Board* b, Move *m, int count, char* s)
 {
 	Move* ptr = m;
+	int n=0;
 	for(int i=0; i<count; i++)
 	{
-		moveToUci(ptr++, 0, s);
-		strcat(s," ");
+		if(ptr->safe)
+		{
+			moveToUci(ptr, 0, s);
+			strcat(s," ");
+			n++;
+		}
+		else if(makeMove(b, ptr))
+		{
+			moveToUci(ptr, 0, s);
+			strcat(s," ");
+			undoMove(b, ptr);
+			n++;
+		}
+		ptr++;
 	}
+	return n;
 }
 
 uint64_t perftPrint(Board* b, int n, char* str)
