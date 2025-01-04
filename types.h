@@ -44,4 +44,6 @@ inline int max(int a, int b)
 	return (a > b) ? a : b;
 }
 
+int sumsTo(int k, int n, int N, int offset, char* res);
+
 #endif /* TYPES_H_ */

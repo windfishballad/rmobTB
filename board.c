@@ -1045,3 +1045,15 @@ uint64_t pinners(Board* b, int square, int us)
 
 }
 
+void inverseColors(Board* b, Board* newBoard)
+{
+	newBoard->us = 1 - b->us;
+	for(int i=0;i<2;i++)
+	{
+		newBoard->allPieces[i] = bbFlipVertically(b->allPieces[1-i]);
+		for(int j=0;j<6;j++)
+			newBoard->pieces[j][i] = bbFlipVertically(b->pieces[j][1-i]);
+	}
+	newBoard->checkers = bbFlipVertically(b->checkers);
+	newBoard->castlingRooks = bbFlipVertically(b->castlingRooks);
+}

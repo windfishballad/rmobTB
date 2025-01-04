@@ -16,12 +16,16 @@
 
 #include "board.h"
 #include "uci.h"
+#include "tb.h"
 
 int main(int argc, char** argv) {
 	printf("Reset mobility tablebase generator by windfishballad\n");
 	fflush(stdout);
 
 	initAttacks();
+	initInverseMapping();
+	initCombinatorials();
+	initPatterns();
 
 	uciloop();
 

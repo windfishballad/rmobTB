@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <byteswap.h>
 
 #include "types.h"
 
@@ -107,7 +108,7 @@ static inline int rankFromSquare(int square) {
 	return square >> 3;
 }
 
-inline int squareFromCoordinates(int coordinates[2]) {
+static inline int squareFromCoordinates(int coordinates[2]) {
 	return coordinates[0] + (coordinates[1] << 3);
 }
 
@@ -158,5 +159,41 @@ uint64_t checkersAfterMove(Board *b, Move *m);
 uint64_t pinners(Board* b, int square, int us);
 
 uint64_t checkersAfterMove(Board *b, Move *m);
+
+void flipVertically(Board* b, Board* newBoard);
+
+void inverseColors(Board* b, Board* newBoard);
+
+void flipHorizontally(Board* b, Board* newBoard);
+
+static inline uint64_t bbFlipVertically(uint64_t bb)
+{
+	return __bswap_64(bb);
+}
+
+static inline int squareFlipVertical(int square)
+{
+	return square ^ 56;
+}
+
+static inline int squareFlipHorizontal(int square)
+{
+	return square ^ 7;
+}
+
+static inline int squareFlipDiag(int square)
+{
+	return ((square >> 3) | (square << 3)) & 63;
+}
+
+static inline int squareFlipAntiDiag(int square)
+{
+	return (((square >> 3) | (square << 3)) & 63) ^ 63;
+}
+
+static inline int cardinality(Board* b)
+{
+	return popcnt(b->allPieces[0]) + popcnt(b->allPieces[1]);
+}
 
 #endif /* BOARD_H_ */

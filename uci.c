@@ -17,6 +17,8 @@
 #include "board.h"
 #include "uci.h"
 #include "movegen.h"
+#include "tb.h"
+#include "types.h"
 
 void uciloop()
 {
@@ -126,7 +128,7 @@ void uciloop()
 			*response = '\0';
 
 		}
-		if(strStartsWith(str, "print"))
+		if(strStartsWith(str, "printFen"))
 		{
 
 			posToFen(&p, 1, response);
@@ -165,7 +167,31 @@ void uciloop()
 			printf("%d\n", isBoardConsistent(&p.board));
 			fflush(stdout);
 		}
+		if(strStartsWith(str, "printTBPattern"))
+		{
+				ptr = strtok(str, " ");
+				ptr = strtok(NULL, " ");
+				int n = atoi(ptr);
+				int total=0;
+				uint64_t totalSize=0;
+				TBPattern patterns[10000];
+				for(int k=2; k<=n; k++)
+					total += enumerateTBPatterns(&patterns[total], k);
+				for(int i=0;i<total;i++)
+				{
+					uint64_t size = fileSize(patterns+i);
+					totalSize += size;
+					printMaterialPattern(response, patterns[i].materialKey);
+					printf("%s : %" PRIu64 "\n", response, size/1000000);
+					*response = '\0';
+				}
+				printf("%d files, %" PRIu64 " size\n", total, totalSize/1000000);
+				fflush(stdout);
+
+		}
+
 	}
+
 }
 
 
