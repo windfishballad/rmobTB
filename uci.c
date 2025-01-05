@@ -213,6 +213,21 @@ void uciloop()
 				nThreads = atoi(str + strlen("setoption name Threads value "));
 				printf("Threads set to %d\n", nThreads);
 		}
+		if(strStartsWith(str, "countLegal"))
+		{
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			int n = atoi(ptr);
+			for(int k=2; k<=n;k++)
+			{
+				for(int j=0;j<totalPawnless[k];k++)
+				{
+					printf("Working on pattern : %s\n", (*(pawnless[k]+j))->pattern);
+					printf("Number of indices in RAM: %" PRIu64 "\n", fileSize(*(pawnless[k]+j)));
+					printf("Number of indices in file: %" PRIu64 "\n", fileSize2(*(pawnless[k]+j)));
+				}
+			}
+		}
 
 	}
 

@@ -49,6 +49,7 @@ typedef struct TBPattern {
 	char blackCardinality;
 	char pattern[8];
 	uint64_t nIndex;
+	uint64_t nIndexSlow;
 	uint64_t nLegal;
 } TBPattern;
 
@@ -113,7 +114,15 @@ void materialKeyIndexInverse(char* res, int index);
 
 void countLegalPositions(TBPattern* pattern);
 
+struct threadCountLegalPositionsArguments{
+	uint64_t startIndex;
+	uint64_t nPositions;
+	TBPattern* pattern;
+};
 
+void* threadCountLegalPositionsPawnless(void* arg);
+
+uint64_t threadCountLegalPositionsPawnful(uint64_t startIndex, uint64_t nPositions, TBPattern* pattern);
 
 
 #endif /* TB_H_ */

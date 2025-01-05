@@ -691,15 +691,57 @@ uint64_t boardToIndexPawnfulGeneric(Board* b, TBPattern* pattern, int (*symmetry
 	return 0;
 }
 
+void* threadCountLegalPositionsPawnless(void* arg)
+{
+	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) arg;
+	Board board;
+	uint64_t res=0;
+	for(uint64_t i=data->startIndex; i<data->startIndex+data->nPositions; i++)
+	{
+		res += indexToBoardPawnless(i, &board, data->pattern);
+	}
+
+	return &res;
+}
+
 void countLegalPositions(TBPattern* pattern)
 {
-	if(pattern->pawnful)
-	{
-		pattern->nIndex = fileSize(pattern);
+	pattern->nIndex = fileSize(pattern);
+	pattern->nLegal=0;
+	pthread_t* threads = malloc(nThreads * sizeof(pthread_t));
+	uint64_t* results = malloc(nThreads * sizeof(uint64_t));
 
-	}
-	else
+	uint64_t indexPerThread = pattern->nIndex/nThreads;
+	uint64_t residual = pattern->nIndex % nThreads;
+	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) malloc(nThreads * sizeof(struct threadCountLegalPositionsArguments));
+	for(int i=0; i< residual; i++)
 	{
-		pattern->nIndex = fileSize(pattern);
+		(data+i)->startIndex = ((uint64_t) i) * (indexPerThread+1);
+		(data+i)->nPositions = indexPerThread + 1;
+		(data+i)->pattern = pattern;
 	}
+	for(int i=residual; i<nThreads; i++)
+	{
+		(data+i)->startIndex = residual * (indexPerThread+1) + (((uint64_t) i)-residual) * indexPerThread;
+		(data+i)->nPositions = indexPerThread;
+		(data+i)->pattern = pattern;
+	}
+
+	for(int i=0;i<nThreads;i++)
+	{
+		pthread_create(threads+i, NULL, threadCountLegalPositionsPawnless, (void*) (data+i));
+	}
+
+	for(int i=0;i<nThreads;i++)
+	{
+		pthread_join(threads[i], (void*) (results+i));
+	}
+
+	for(int i=0; i<nThreads;i++)
+		pattern->nLegal += results[i];
+
+	free(threads);
+	free(results);
+
+
 }
