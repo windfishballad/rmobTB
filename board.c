@@ -853,6 +853,7 @@ uint64_t checkers(Board* b, int us) //checkers on a board
 
 }
 
+
 uint64_t checkersAfterMove(Board *b, Move *m) //assumes m is not en passant or castling
 {
 	uint64_t occupancy = (b->allPieces[b->us] ^ (m->from | m->to)) | b->allPieces[1-b->us];

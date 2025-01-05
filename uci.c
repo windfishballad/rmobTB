@@ -233,6 +233,8 @@ void uciloop()
 					maxSlowIndex = (*(pawnless[k-2]+j))->nSlow.nSlowIndex > maxSlowIndex ? (*(pawnless[k-2]+j))->nSlow.nSlowIndex : maxSlowIndex;
 					countLegalPositions(*(pawnless[k-2]+j));
 					printf("Number of legal positions: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nLegal);
+					printf("Number of legal positions with White to play: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nLegalWhiteToPlay);
+					printf("Number of legal positions with Black to play: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nLegal- (*(pawnless[k-2]+j))->nLegalWhiteToPlay);
 					totalLegal += (*(pawnless[k-2]+j))->nLegal;
 					maxLegal =  (*(pawnless[k-2]+j))->nLegal > maxLegal ? (*(pawnless[k-2]+j))->nLegal : maxLegal;
 					fflush(stdout);
@@ -249,6 +251,8 @@ void uciloop()
 					maxSlowIndex = (*(pawnfuls[k-2]+j))->nSlow.nSlowIndex > maxSlowIndex ? (*(pawnfuls[k-2]+j))->nSlow.nSlowIndex : maxSlowIndex;
 					countLegalPositions(*(pawnfuls[k-2]+j));
 					printf("Number of legal positions: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nLegal);
+					printf("Number of legal positions with White to play: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nLegalWhiteToPlay);
+					printf("Number of legal positions with Black to play: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nLegal- (*(pawnfuls[k-2]+j))->nLegalWhiteToPlay);
 					totalLegal += (*(pawnfuls[k-2]+j))->nLegal;
 					maxLegal =  (*(pawnfuls[k-2]+j))->nLegal > maxLegal ? (*(pawnfuls[k-2]+j))->nLegal : maxLegal;
 					fflush(stdout);

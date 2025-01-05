@@ -109,6 +109,7 @@ typedef struct TBPattern {
 	char blackCardinality;
 	char pattern[8];
 	uint64_t nIndex;
+	uint64_t nLegalWhiteToPlay;
 	uint64_t nLegal;
 	SlowIndexStructure nSlow;
 } TBPattern;
@@ -179,6 +180,7 @@ struct threadCountLegalPositionsArguments{
 	uint64_t nPositions;
 	TBPattern* pattern;
 	uint64_t nLegal;
+	uint64_t nLegalWhiteToPlay;
 };
 
 void* threadCountLegalPositionsPawnless(void* arg);

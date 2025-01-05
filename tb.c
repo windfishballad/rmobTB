@@ -261,6 +261,7 @@ void completeTBPattern(TBPattern* res)
 	}
 	printMaterialPattern(res->pattern, res->materialKey);
 	res->nLegal=0;
+	res->nLegalWhiteToPlay=0;
 	res->nIndex = fileSize(res);
 	fillSlowIndexStructure(res);
 }
@@ -550,8 +551,7 @@ int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 		for(int j=1;j<5;j++)
 		{
 			int occupation;
-			int card = pattern->materialKey[i][j];
-			switch(card)
+			switch(pattern->materialKey[i][j])
 			{
 			case 0:
 				board->pieces[j+1][i] = 0;
@@ -612,15 +612,26 @@ int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 			board->allPieces[i] |= board->pieces[j][i];
 	}
 
-	//Check for collisions
-	if(popcnt(board->allPieces[0] | board->allPieces[1]) != pattern->cardinality + 2)
-		return 0;
+	////Check for collisions
+	//if(popcnt(board->allPieces[0] | board->allPieces[1]) != pattern->cardinality + 2)
+		//return 0;
 
 	//Check legality of position
+
+	//Side not to move is not in check
 	if(checkers(board, 1 - board->us))
 			return 0;
 
-	board ->checkers = checkers(board, board->us);
+
+	board->checkers = checkers(board, board->us);
+
+	//No more than two checkers
+
+	if(popcnt(board->checkers) > 2)
+		return 0;
+
+
+
 
 	return 1;
 }
@@ -641,13 +652,13 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 
 	current >>= 6;
 
+
 	for(int i=0; i<2; i++)
 	{
 		for(int j=0;j<5;j++)
 		{
 			int occupation;
-			int card = pattern->materialKey[i][j];
-			switch(card)
+			switch(pattern->materialKey[i][j])
 			{
 			case 0:
 				board->pieces[j+1][i] = 0;
@@ -717,10 +728,18 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 		return 0;
 
 	//Check legality of position
+
+	//Side not to move is not in check
 	if(checkers(board, 1 - board->us))
 			return 0;
 
-	board ->checkers = checkers(board, board->us);
+
+	board->checkers = checkers(board, board->us);
+
+	//No more than two checkers
+
+	if(popcnt(board->checkers) > 2)
+		return 0;
 
 	return 1;
 }
@@ -732,7 +751,11 @@ void* threadCountLegalPositionsPawnless(void* arg)
 	Board board;
 	for(uint64_t i=data->startIndex; i<data->startIndex+data->nPositions; i++)
 	{
-		data->nLegal += (uint64_t) indexToBoardPawnless(i, &board, data->pattern);
+		if(indexToBoardPawnless(i, &board, data->pattern))
+		{
+			data->nLegal+=1;
+			data->nLegalWhiteToPlay += (board.us ? 0 : 1);
+		}
 	}
 
 	return NULL;
@@ -744,7 +767,11 @@ void* threadCountLegalPositionsPawnful(void* arg)
 	Board board;
 	for(uint64_t i=data->startIndex; i<data->startIndex+data->nPositions; i++)
 	{
-		data->nLegal += (uint64_t) indexToBoardPawnful(i, &board, data->pattern);
+		if(indexToBoardPawnful(i, &board, data->pattern))
+		{
+			data->nLegal+=1;
+			data->nLegalWhiteToPlay += (board.us ? 0 : 1);
+		}
 	}
 
 	return NULL;
@@ -753,6 +780,7 @@ void* threadCountLegalPositionsPawnful(void* arg)
 void countLegalPositions(TBPattern* pattern)
 {
 	pattern->nLegal=0;
+	pattern->nLegalWhiteToPlay = 0;
 	pthread_t* threads = malloc(nThreads * sizeof(pthread_t));
 
 	uint64_t indexPerThread = pattern->nIndex/nThreads;
@@ -764,6 +792,7 @@ void countLegalPositions(TBPattern* pattern)
 		(data+i)->nPositions = indexPerThread + 1;
 		(data+i)->pattern = pattern;
 		(data+i)->nLegal=0;
+		(data+i)->nLegalWhiteToPlay=0;
 	}
 	for(uint64_t i=residual; i < (uint64_t) nThreads; i++)
 	{
@@ -771,6 +800,7 @@ void countLegalPositions(TBPattern* pattern)
 		(data+i)->nPositions = indexPerThread;
 		(data+i)->pattern = pattern;
 		(data+i)->nLegal=0;
+		(data+i)->nLegalWhiteToPlay=0;
 	}
 
 	for(int i=0;i<nThreads;i++)
@@ -784,11 +814,14 @@ void countLegalPositions(TBPattern* pattern)
 	}
 
 	for(int i=0; i<nThreads;i++)
+	{
 		pattern->nLegal += (data+i)->nLegal;
+		pattern->nLegalWhiteToPlay += (data+i)->nLegalWhiteToPlay;
+	}
 
-	printf("Legal : %" PRIu64 "\n", pattern->nLegal);
 
 	free(threads);
+	free(data);
 
 }
 
@@ -808,26 +841,26 @@ void fillSlowIndexStructure(TBPattern* pattern)
 				case 0:
 					break;
 				case 1:
-					res*=56-nPiecesPlaced;
-					res1*=56-nPiecesPlaced1;
+					res*=48-nPiecesPlaced;
+					res1*=48-nPiecesPlaced1;
 					nPiecesPlaced+=1;
 					nPiecesPlaced1+=1;
 					break;
 				case 2:
-					res*=(56-nPiecesPlaced)*(55-nPiecesPlaced)/2;
-					res1*=(56-nPiecesPlaced1)*(55-nPiecesPlaced1)/2;
+					res*=(48-nPiecesPlaced)*(47-nPiecesPlaced)/2;
+					res1*=(48-nPiecesPlaced1)*(47-nPiecesPlaced1)/2;
 					nPiecesPlaced+=2;
 					nPiecesPlaced1+=2;
 					break;
 				case 3:
-					res*=(56-nPiecesPlaced)*(55-nPiecesPlaced)*(54-nPiecesPlaced)/6;
-					res1*=(56-nPiecesPlaced1)*(55-nPiecesPlaced1)*(54-nPiecesPlaced1)/6;
+					res*=(48-nPiecesPlaced)*(47-nPiecesPlaced)*(46-nPiecesPlaced)/6;
+					res1*=(48-nPiecesPlaced1)*(47-nPiecesPlaced1)*(46-nPiecesPlaced1)/6;
 					nPiecesPlaced+=3;
 					nPiecesPlaced1+=3;
 					break;
 				case 4:
-					res*=(56-nPiecesPlaced)*(55-nPiecesPlaced)*(54-nPiecesPlaced)*(53-nPiecesPlaced)/24;
-					res1*=(56-nPiecesPlaced1)*(55-nPiecesPlaced1)*(54-nPiecesPlaced1)*(53-nPiecesPlaced1)/24;
+					res*=(48-nPiecesPlaced)*(47-nPiecesPlaced)*(46-nPiecesPlaced)*(45-nPiecesPlaced)/24;
+					res1*=(48-nPiecesPlaced1)*(47-nPiecesPlaced1)*(46-nPiecesPlaced1)*(45-nPiecesPlaced1)/24;
 					nPiecesPlaced+=4;
 					nPiecesPlaced1+=4;
 					break;
