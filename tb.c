@@ -561,6 +561,8 @@ int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 				current >>= 6;
 				break;
 			case 2:
+				if((current&2047) > 2015)
+					return 0;
 				occupation = combinatorialMappings2[current&2047];
 				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
 				occupation >>= 6;
@@ -568,6 +570,8 @@ int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 				current >>= 11;
 				break;
 			case 3:
+				if((current&65535) > 41663)
+					return 0;
 				occupation = combinatorialMappings3[current&65535];
 				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
 				occupation >>= 6;
@@ -577,6 +581,8 @@ int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 				current >>= 16;
 				break;
 			case 4:
+				if((current&1048575) > 635375)
+					return 0;
 				occupation = combinatorialMappings4[current&1048575];
 				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
 				occupation >>= 6;
@@ -651,6 +657,8 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 				current >>= 6;
 				break;
 			case 2:
+				if((current&2047) > 2015)
+					return 0;
 				occupation = combinatorialMappings2[current&2047];
 				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
 				occupation >>= 6;
@@ -658,6 +666,8 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 				current >>= 11;
 				break;
 			case 3:
+				if((current&65535) > 41663)
+					return 0;
 				occupation = combinatorialMappings3[current&65535];
 				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
 				occupation >>= 6;
@@ -667,6 +677,8 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 				current >>= 16;
 				break;
 			case 4:
+				if((current&1048575) > 635375)
+					return 0;
 				occupation = combinatorialMappings4[current&1048575];
 				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
 				occupation >>= 6;
