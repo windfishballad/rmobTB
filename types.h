@@ -18,6 +18,7 @@
 #include <immintrin.h>
 
 #define pext(b, m) _pext_u64(b, m)
+#define pdep(b, m)  _pdep_u64(b, m);
 #define ctz(b) __builtin_ctzll(b)
 #define popcnt(b) __builtin_popcountll(b)
 
@@ -43,6 +44,8 @@ inline int max(int a, int b)
 {
 	return (a > b) ? a : b;
 }
+
+
 
 int sumsTo(int k, int n, int N, int offset, char* res);
 

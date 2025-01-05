@@ -179,15 +179,39 @@ void uciloop()
 					total += enumerateTBPatterns(&patterns[total], k);
 				for(int i=0;i<total;i++)
 				{
-					uint64_t size = fileSize(patterns+i);
+					uint64_t size = fileSize2(patterns+i);
+					uint64_t ramSize = fileSize(patterns + i);
 					totalSize += size;
 					printMaterialPattern(response, patterns[i].materialKey);
-					printf("%s : %" PRIu64 "\n", response, size/1000000);
+					printf("%s : %" PRIu64 "; %" PRIu64 "\n", response, ramSize / 1000000, size/1000000);
 					*response = '\0';
 				}
 				printf("%d files, %" PRIu64 " size\n", total, totalSize/1000000);
 				fflush(stdout);
 
+		}
+		if(strStartsWith(str, "testIndex"))
+		{
+			graphicBoard(&p.board, response);
+			printf("%s\n", response);
+			int TBkey = TBKey(&p.board);
+			uint64_t index = boardToIndexPawnless(&p.board, &TBPatterns[TBkey]);
+			materialKeyIndexInverse(response, TBkey);
+			printf("Pattern : %d is %s\n", TBkey, response);
+			printMaterialPattern(response, TBPatterns[TBkey].materialKey);
+			printf("Pattern : %d is %s\n", TBkey, response);
+			printf("Index : %"  PRIu64 "\n\n", index);
+			printf("White king index : %" PRIu64 "\n\n", index&15);
+			Board newBoard;
+			indexToBoardPawnless(index, &newBoard, &TBPatterns[TBkey]);
+			graphicBoard(&newBoard, response);
+			printf("%s\n", response);
+
+		}
+		if(strStartsWith(str, "setoption name Threads value "))
+		{
+				nThreads = atoi(str + strlen("setoption name Threads value "));
+				printf("Threads set to %d\n", nThreads);
 		}
 
 	}

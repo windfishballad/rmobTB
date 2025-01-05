@@ -21,11 +21,35 @@
 
 const char mapping[6] = {'K', 'P', 'N', 'B', 'R', 'Q'};
 
+const uint64_t fifteen = 15;
+
+const uint64_t RIGHT_HALF = (fifteen << 4) + (fifteen << 12) + (fifteen << 20) + (fifteen << 28) + (fifteen << 36) + (fifteen << 44) + (fifteen << 52)+ (fifteen << 60);
+
+const uint64_t FIRST_OCTANT = (16+32+64) + ((16+32)<<8)+(16 << 16);
+
+const uint64_t ANTIDIAGONAL = ((uint64_t) 128) + (64 << 8) + (32 << 16) + (16 << 24) + (((uint64_t) 8) << 32) + (((uint64_t) 4) << 40) + (((uint64_t) 2) << 48) + (((uint64_t) 1) << 56);
+
+const uint64_t FIRST_RAY = 128 + (64 << 8) + (32 << 16) + (16 << 24);
+
+uint64_t SECOND_OCTANT, THIRD_OCTANT, FOURTH_OCTANT, FIFTH_OCTANT, SIXTH_OCTANT, SEVENTH_OCTANT, EIGHTH_OCTANT;
+
+uint64_t SECOND_RAY, THIRD_RAY, FOURTH_RAY;
+
+uint64_t UPRIGHTTRIANGLE, UPLEFTTRIANGLE, DOWNLEFTTRIANGLE, DOWNRIGHTTRIANGLE;
+
+int nThreads;
+
 int inverseMapping[256];
 
 uint32_t combinatorialMappings2[2048], combinatorialMappings3[65536], combinatorialMappings4[1048576];
+uint32_t inverseCombinatorialMappings2[4096], inverseCombinatorialMappings3[262144], inverseCombinatorialMappings4[16777216];
 
 TBPattern TBPatterns[32768];
+
+TBPattern** pawnfuls[5];
+TBPattern** pawnless[5];
+
+int totalPawnful[5], totalPawnless[5];
 
 void initPatterns()
 {
@@ -37,6 +61,12 @@ void initPatterns()
 	for(int cardinality =2; cardinality < 7; cardinality++)
 	{
 		int nPieces = cardinality -2;
+		totalPawnful[nPieces]=0;
+		totalPawnless[nPieces]=0;
+
+		pawnfuls[nPieces] = (TBPattern**) malloc(sizeof(TBPattern*));
+		pawnless[nPieces] = (TBPattern**) malloc(sizeof(TBPattern*));
+
 
 		for(int i=0;i<=nPieces>>1;i++)
 		{
@@ -50,16 +80,43 @@ void initPatterns()
 					{
 						memcpy(&materialPattern[0],whiteMaterialPatterns[k], 5*sizeof(char));
 						memcpy(&materialPattern[1],blackMaterialPatterns[j], 5*sizeof(char));
-						int key = materialKey(materialPattern);
+						int key = materialKeyIndex(materialPattern);
 						memcpy(&(TBPatterns[key].materialKey[0]), &materialPattern[0], 10*sizeof(char));
 						completeTBPattern(&TBPatterns[key]);
+						if(TBPatterns[key].pawnful)
+						{
+							totalPawnful[nPieces]+=1;
+							pawnfuls[nPieces] = (TBPattern**) realloc(pawnfuls[nPieces], (totalPawnful[nPieces]) * sizeof(TBPattern*));
+							*(pawnfuls[nPieces]+totalPawnful[nPieces]-1) = &(TBPatterns[key]);
+						}
+						else
+						{
+							totalPawnless[nPieces]+=1;
+							pawnless[nPieces] = (TBPattern**) realloc(pawnless[nPieces], (totalPawnless[nPieces]) * sizeof(TBPattern*));
+							*(pawnless[nPieces]+totalPawnless[nPieces]-1) = &(TBPatterns[key]);
+						}
 						total++;
 					}
 				}
 			}
 		}
 	}
-	printf("Initialized %d TB material patterns.", total);
+
+	SECOND_OCTANT = bbFlipAntiDiagonally(FIRST_OCTANT);
+	THIRD_OCTANT = bbFlipVertically(SECOND_OCTANT);
+	FOURTH_OCTANT = bbFlipVertically(FIRST_OCTANT);
+	FIFTH_OCTANT = bbFlipHorizontally(FOURTH_OCTANT);
+	SIXTH_OCTANT = bbFlipHorizontally(THIRD_OCTANT);
+	SEVENTH_OCTANT = bbFlipHorizontally(SECOND_OCTANT);
+	EIGHTH_OCTANT = bbFlipHorizontally(FIRST_OCTANT);
+	SECOND_RAY = bbFlipVertically(FIRST_RAY);
+	THIRD_RAY = bbFlipHorizontally(SECOND_RAY);
+	FOURTH_RAY = bbFlipVertically(THIRD_RAY);
+	UPRIGHTTRIANGLE = ANTIDIAGONAL | SECOND_OCTANT | THIRD_OCTANT | FOURTH_OCTANT | FIFTH_OCTANT;
+	UPLEFTTRIANGLE = bbFlipHorizontally(UPRIGHTTRIANGLE);
+	DOWNLEFTTRIANGLE = bbFlipVertically(UPLEFTTRIANGLE);
+	DOWNRIGHTTRIANGLE = bbFlipVertically(UPRIGHTTRIANGLE);
+
 	fflush(stdout);
 }
 
@@ -82,12 +139,15 @@ void initCombinatorials()
 		for(int j=i+1;j<64;j++)
 		{
 			combinatorialMappings2[k]=i+(j<<6);
+			inverseCombinatorialMappings2[combinatorialMappings2[k]] = k;
 			for(int n=j+1;n<64;n++)
 			{
-				combinatorialMappings3[l]=i+(j<<6)+(k<<12);
+				combinatorialMappings3[l]=i+(j<<6)+(n<<12);
+				inverseCombinatorialMappings3[combinatorialMappings3[l]] = l;
 				for(int o=n+1; o<64; o++)
 				{
-					combinatorialMappings4[m]=i+(j<<6)+(k<<12)+(o<<18);
+					combinatorialMappings4[m]=i+(j<<6)+(n<<12)+(o<<18);
+					inverseCombinatorialMappings4[combinatorialMappings4[m]]=m;
 					m++;
 				}
 				l++;
@@ -121,6 +181,18 @@ void materialPattern(TBPattern* res , Board* b)
 	}
 }
 
+int TBKey(Board* b)
+{
+	char materialKey[2][5];
+	for(int i=0; i<2; i++)
+	{
+		for(int j=4; j>=0;j--)
+		{
+			materialKey[i][j] = (char) popcnt(b->pieces[j+1][i]);
+		}
+	}
+	return materialKeyIndex(materialKey);
+}
 
 
 void printMaterialPattern(char* res, char materialKey[2][5])
@@ -140,7 +212,7 @@ void printMaterialPattern(char* res, char materialKey[2][5])
 	*(ptr++)='\0';
 }
 
-int materialKey(char materialKey[2][5])
+int materialKeyIndex(const char materialKey[2][5])
 {
 	int res=0;
 	int n=0;
@@ -154,6 +226,24 @@ int materialKey(char materialKey[2][5])
 				res |= (i+1) << (3*(n++));
 
 	return res;
+}
+
+void materialKeyIndexInverse(char* res, int index)
+{
+	char* ptr = res;
+	(*ptr++) = 'K';
+	while(index & 7)
+	{
+		if((index & 7) == 6)
+		{
+			(*ptr++) = 'v';
+			(*ptr++) = 'K';
+		}
+		else
+			(*ptr++) = mapping[(index & 7)];
+		index >>= 3;
+	}
+	(*ptr)='\0';
 }
 
 void completeTBPattern(TBPattern* res)
@@ -234,44 +324,130 @@ uint64_t fileSize(TBPattern* pattern)
 
 uint64_t fileSize2(TBPattern* pattern)
 {
-	uint64_t res = pattern->symmetric ? 1 : 2; //side to move
+
 	if(pattern->pawnful)
-		res<<=5; //white king in rightmost half
-	else
-		res<<=4; //white king in bottom right triangle
 
-	int nPiecesPlaced=0;
-
-
-	for(int i=0; i<2; i++)
 	{
-			switch(pattern->materialKey[i][0])
-			{
-			case 0:
-				break;
-			case 1:
-				res*=56-nPiecesPlaced;
-				nPiecesPlaced+=1;
-				break;
-			case 2:
-				res*=(56-nPiecesPlaced)*(55-nPiecesPlaced)/2;
-				nPiecesPlaced+=2;
-				break;
-			case 3:
-				res*=(56-nPiecesPlaced)*(55-nPiecesPlaced)*(54-nPiecesPlaced)/6;
-				nPiecesPlaced+=3;
-				break;
-			case 4:
-				res*=(56-nPiecesPlaced)*(55-nPiecesPlaced)*(54-nPiecesPlaced)/24;
-				nPiecesPlaced+=4;
-				break;
-			}
-	}
-	nPiecesPlaced+=1;
-	res *= (64-nPiecesPlaced); // (Black King)
-	nPiecesPlaced+=1;
+	//place white king in right half without interfering with pawns
 
-	for(int i=0; i<2; i++)
+		uint64_t res=0;
+		int nPiecesPlaced = 0;
+
+		res=8;
+
+		//place pawns
+
+		for(int i=0; i<2; i++)
+		{
+				switch(pattern->materialKey[i][0])
+				{
+				case 0:
+					break;
+				case 1:
+					res*=56-nPiecesPlaced;
+					nPiecesPlaced+=1;
+					break;
+				case 2:
+					res*=(56-nPiecesPlaced)*(55-nPiecesPlaced)/2;
+					nPiecesPlaced+=2;
+					break;
+				case 3:
+					res*=(56-nPiecesPlaced)*(55-nPiecesPlaced)*(54-nPiecesPlaced)/6;
+					nPiecesPlaced+=3;
+					break;
+				case 4:
+					res*=(56-nPiecesPlaced)*(55-nPiecesPlaced)*(54-nPiecesPlaced)*(53-nPiecesPlaced)/24;
+					nPiecesPlaced+=4;
+					break;
+				}
+		}
+
+		//now place white king in right half interfering with pawns
+
+		uint64_t res1=0;
+
+		res1=24;
+		nPiecesPlaced = 1;
+
+		//place pawns
+
+		for(int i=0; i<2; i++)
+		{
+				switch(pattern->materialKey[i][0])
+				{
+				case 0:
+					break;
+				case 1:
+					res1*=56-nPiecesPlaced;
+					nPiecesPlaced+=1;
+					break;
+				case 2:
+					res1*=(56-nPiecesPlaced)*(55-nPiecesPlaced)/2;
+					nPiecesPlaced+=2;
+					break;
+				case 3:
+					res1*=(56-nPiecesPlaced)*(55-nPiecesPlaced)*(54-nPiecesPlaced)/6;
+					nPiecesPlaced+=3;
+					break;
+				case 4:
+					res1*=(56-nPiecesPlaced)*(55-nPiecesPlaced)*(54-nPiecesPlaced)*(53-nPiecesPlaced)/24;
+					nPiecesPlaced+=4;
+					break;
+				}
+		}
+
+		res += res1;
+
+		res *= (64-nPiecesPlaced); // (Black King)
+		nPiecesPlaced+=1;
+
+		for(int i=0; i<2; i++)
+			for(int j=1; j<5;j++)
+			{
+				switch(pattern->materialKey[i][j])
+				{
+				case 0:
+					break;
+				case 1:
+					res*=(64-nPiecesPlaced);
+					nPiecesPlaced+=1;
+					break;
+				case 2:
+					res*=(64-nPiecesPlaced)*(64-nPiecesPlaced-1)/2;
+					nPiecesPlaced+=2;
+					break;
+				case 3:
+					res*=(64-nPiecesPlaced)*(64-nPiecesPlaced-1)*(64-nPiecesPlaced-2)/6;
+					nPiecesPlaced+=3;
+					break;
+				case 4:
+					res*=(64-nPiecesPlaced)*(64-nPiecesPlaced-1)*(64-nPiecesPlaced-2)*(64-nPiecesPlaced-3)/24;
+					nPiecesPlaced+=4;
+					break;
+				}
+			}
+
+		return pattern->symmetric ? res : res*2;
+	}
+
+	else
+	{
+		uint64_t res=0;
+		//Place white king in small triangle
+		res = 6;
+		//Place Black king anywhere
+		res *= 63;
+
+		uint64_t res1 = 0;
+		//Place white king in the ray
+		res1=4;
+		//Place black king on the big triangle
+		res1 *= 35;
+
+		res += res1;
+
+		int nPiecesPlaced = 2;
+		for(int i=0; i<2; i++)
 		for(int j=1; j<5;j++)
 		{
 			switch(pattern->materialKey[i][j])
@@ -297,6 +473,233 @@ uint64_t fileSize2(TBPattern* pattern)
 			}
 		}
 
+		return pattern->symmetric ? res : res*2;
+	}
+}
 
+uint64_t boardToIndexPawnlessGeneric(Board* board, TBPattern* pattern, int (*symmetry)(int))
+{
+	uint64_t res=0;
+	int loc=0;
+
+	uint64_t whiteKingSquare = squareBBToSquare((pext(squareToSquareBB(symmetry(squareBBToSquare(board->pieces[0][0]))), FIRST_OCTANT | FIRST_RAY)));
+	res |= whiteKingSquare;
+	loc += 4;
+	res |= symmetry(squareBBToSquare(board->pieces[0][1])) << loc;
+	loc += 6;
+	for(int i=0; i<2; i++)
+		for(int j=0;j<5;j++)
+		{
+			uint64_t bb;
+			int a,b,c,d;
+			int card = pattern->materialKey[i][j];
+			switch(card)
+			{
+			case 0:
+				break;
+			case 1:
+				res |= symmetry(squareBBToSquare(board->pieces[j+1][i])) << loc;
+				loc +=6;
+				break;
+			case 2:
+				bb = board->pieces[j+1][i];
+				a=symmetry(pop_lsb(&bb));
+				b=symmetry(pop_lsb(&bb));
+				bb = squareToSquareBB(a) | squareToSquareBB(b);
+				a = pop_lsb(&bb);
+				b = pop_lsb(&bb);
+				res |= inverseCombinatorialMappings2[a+(b<<6)] << loc;
+				loc += 11;
+				break;
+			case 3:
+				bb = board->pieces[j+1][i];
+				a=symmetry(pop_lsb(&bb));
+				b=symmetry(pop_lsb(&bb));
+				c=symmetry(pop_lsb(&bb));
+				bb = squareToSquareBB(a) | squareToSquareBB(b) | squareToSquareBB(c);
+				a = pop_lsb(&bb);
+				b = pop_lsb(&bb);
+				c = pop_lsb(&bb);
+				res |= inverseCombinatorialMappings3[a+(b<<6)+(c<<12)] << loc;
+				loc += 16;
+				break;
+			case 4:
+				bb = board->pieces[j+1][i];
+				a=symmetry(pop_lsb(&bb));
+				b=symmetry(pop_lsb(&bb));
+				c=symmetry(pop_lsb(&bb));
+				d=symmetry(pop_lsb(&bb));
+				bb = squareToSquareBB(a) | squareToSquareBB(b) | squareToSquareBB(c) | squareToSquareBB(d);
+				a = pop_lsb(&bb);
+				b = pop_lsb(&bb);
+				c = pop_lsb(&bb);
+				d = pop_lsb(&bb);
+				res |= inverseCombinatorialMappings4[a+(b<<6)+(c<<12)+(d<<18)] << loc;
+				loc += 20;
+				break;
+			}
+		}
+
+	if(!pattern->symmetric)
+		res |= board->us << loc;
 	return res;
+}
+
+uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern)
+{
+	if(board->pieces[0][0] & FIRST_OCTANT)
+		return boardToIndexPawnlessGeneric(board, pattern, squareIdentity);
+	if(board->pieces[0][0] & SECOND_OCTANT)
+		return boardToIndexPawnlessGeneric(board, pattern, squareFlipAntiDiag);
+	if(board->pieces[0][0] & THIRD_OCTANT)
+			return boardToIndexPawnlessGeneric(board, pattern, squareRotate90);
+	if(board->pieces[0][0] & FOURTH_OCTANT)
+				return boardToIndexPawnlessGeneric(board, pattern, squareFlipVertical);
+	if(board->pieces[0][0] & FIFTH_OCTANT)
+					return boardToIndexPawnlessGeneric(board, pattern, squareRotate180);
+	if(board->pieces[0][0] & SIXTH_OCTANT)
+						return boardToIndexPawnlessGeneric(board, pattern, squareFlipDiag);
+	if(board->pieces[0][0] & SEVENTH_OCTANT)
+							return boardToIndexPawnlessGeneric(board, pattern, squareRotate270);
+	if(board->pieces[0][0] & EIGHTH_OCTANT)
+								return boardToIndexPawnlessGeneric(board, pattern, squareFlipHorizontal);
+
+	if(board->pieces[0][0] & FIRST_RAY)
+	{
+		if(board->pieces[0][1] & UPRIGHTTRIANGLE)
+			return boardToIndexPawnlessGeneric(board, pattern, squareIdentity);
+		else
+			return boardToIndexPawnlessGeneric(board, pattern, squareFlipAntiDiag);
+	}
+	if(board->pieces[0][0] & SECOND_RAY)
+	{
+		if(board->pieces[0][1] & DOWNRIGHTTRIANGLE)
+			return boardToIndexPawnlessGeneric(board, pattern, squareFlipVertical);
+		else
+			return boardToIndexPawnlessGeneric(board, pattern, squareRotate90);
+	}
+	if(board->pieces[0][0] & THIRD_RAY)
+	{
+		if(board->pieces[0][1] & UPRIGHTTRIANGLE)
+			return boardToIndexPawnlessGeneric(board, pattern, squareFlipDiag);
+		else
+			return boardToIndexPawnlessGeneric(board, pattern, squareRotate180);
+	}
+	if(board->pieces[0][0] & FOURTH_RAY)
+	{
+		if(board->pieces[0][1] & UPLEFTTRIANGLE)
+			return boardToIndexPawnlessGeneric(board, pattern, squareFlipHorizontal);
+		else
+			return boardToIndexPawnlessGeneric(board, pattern, squareRotate270);
+	}
+}
+
+
+int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
+{
+
+	uint64_t current = index;
+
+	if((current&15) > 9)
+		return 0;
+
+	board->pieces[0][0] = pdep(squareToSquareBB(current&15), FIRST_OCTANT | FIRST_RAY);
+	current >>= 4;
+
+	board->pieces[0][1] = squareToSquareBB(current&63);
+	current >>= 6;
+
+	for(int i=0; i<2; i++)
+	{
+		board->pieces[1][i] = 0;
+		for(int j=1;j<5;j++)
+		{
+			int occupation;
+			int card = pattern->materialKey[i][j];
+			switch(card)
+			{
+			case 0:
+				board->pieces[j+1][i] = 0;
+				break;
+			case 1:
+				board->pieces[j+1][i] = squareToSquareBB(current&63);
+				current >>= 6;
+				break;
+			case 2:
+				occupation = combinatorialMappings2[current&2047];
+				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation);
+				current >>= 11;
+				break;
+			case 3:
+				occupation = combinatorialMappings3[current&65535];
+				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation);
+				current >>= 16;
+				break;
+			case 4:
+				occupation = combinatorialMappings4[current&1048575];
+				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation);
+				current >>= 20;
+				break;
+			}
+		}
+	}
+
+	if(!pattern->symmetric)
+		board->us = current;
+	else
+		board->us = 0;
+
+	board->epSquare = 0;
+	board->castlingRooks = 0;
+
+	for(int i=0; i<2;i++)
+	{
+		board->allPieces[i] = 0;
+		for(int j=0; j<6; j++)
+			board->allPieces[i] |= board->pieces[j][i];
+	}
+
+	//Check for collisions
+	if(popcnt(board->allPieces[0] | board->allPieces[1]) != pattern->cardinality)
+		return 0;
+
+	//Check legality of position
+	if(checkers(board, 1 - board->us))
+		return 0;
+
+	board ->checkers = checkers(board, board->us);
+
+	return 1;
+}
+
+
+
+uint64_t boardToIndexPawnfulGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int))
+{
+	return 0;
+}
+
+void countLegalPositions(TBPattern* pattern)
+{
+	if(pattern->pawnful)
+	{
+		pattern->nIndex = fileSize(pattern);
+
+	}
+	else
+	{
+		pattern->nIndex = fileSize(pattern);
+	}
 }

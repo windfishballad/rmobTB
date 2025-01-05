@@ -26,6 +26,7 @@ CC   = clang
 SRC  = *.c
 LIBS = -lpthread
 CFLAGS = -O3  -Wall -Wcast-qual -fno-exceptions -std=c23  -pedantic -Wextra -Wshadow -Wmissing-prototypes -Wconditional-uninitialized -m64 -DUSE_PTHREADS -DNDEBUG -O3 -funroll-loops -DIS_64BIT -msse -msse3 -mpopcnt -mavx2 -mbmi -mavx512f -mavx512bw -DUSE_VNNI -mavx512f -mavx512bw -mavx512vnni -mavx512dq -mavx512vl -mprefer-vector-width=512 -msse4.1 -mssse3 -DUSE_SSE2 -msse2 -mbmi2 -flto=full 
+#CFLAGS = -O3  -Wall -Wcast-qual -fno-exceptions -pedantic -Wextra -Wshadow -Wmissing-prototypes -Wno-uninitialized -m64 -DUSE_PTHREADS -DNDEBUG -O3 -funroll-loops -DIS_64BIT -msse -msse3 -mpopcnt -mavx2 -mbmi -mavx512f -mavx512bw -DUSE_VNNI -mavx512f -mavx512bw -mavx512vnni -mavx512dq -mavx512vl -mprefer-vector-width=512 -msse4.1 -mssse3 -DUSE_SSE2 -msse2 -mbmi2 
 EXE  = rmobTB
 
 
