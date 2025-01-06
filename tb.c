@@ -39,7 +39,7 @@ uint64_t UPRIGHTTRIANGLE, UPLEFTTRIANGLE, DOWNLEFTTRIANGLE, DOWNRIGHTTRIANGLE;
 
 uint64_t PAWN_REGION;
 
-int nThreads=32;
+int nThreads=30;
 
 int inverseMapping[256];
 
@@ -116,7 +116,7 @@ void initPatterns()
 	UPLEFTTRIANGLE = bbFlipHorizontally(UPRIGHTTRIANGLE);
 	DOWNLEFTTRIANGLE = bbFlipVertically(UPLEFTTRIANGLE);
 	DOWNRIGHTTRIANGLE = bbFlipVertically(UPRIGHTTRIANGLE);
-	PAWN_REGION = RANK_BB[2] | RANK_BB[3] | RANK_BB[4] | RANK_BB[5] | RANK_BB[6] | RANK_BB[7];
+	PAWN_REGION = RANK_BB[1] | RANK_BB[2] | RANK_BB[3] | RANK_BB[4] | RANK_BB[5] | RANK_BB[6];
 
 	fflush(stdout);
 }
@@ -613,8 +613,8 @@ int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 	}
 
 	////Check for collisions
-	//if(popcnt(board->allPieces[0] | board->allPieces[1]) != pattern->cardinality + 2)
-		//return 0;
+	if(popcnt(board->allPieces[0] | board->allPieces[1]) != pattern->cardinality + 2)
+		return 0;
 
 	//Check legality of position
 
@@ -652,6 +652,7 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 
 	current >>= 6;
 
+	//Place pawns
 
 	for(int i=0; i<2; i++)
 	{
@@ -776,6 +777,45 @@ void* threadCountLegalPositionsPawnful(void* arg)
 
 	return NULL;
 }
+
+void* threadPrintLegalPositionsPawnless(void* arg)
+{
+	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) arg;
+	Position p;
+	char response[8192];
+	for(uint64_t i=data->startIndex; i<data->startIndex+data->nPositions; i++)
+	{
+		if(indexToBoardPawnless(i, &(p.board), data->pattern))
+		{
+			data->nLegal+=1;
+			data->nLegalWhiteToPlay += (p.board.us ? 0 : 1);
+			posToFen(&p, 1, response);
+			printf("%s\n", response);
+		}
+	}
+
+	return NULL;
+}
+
+void* threadPrintLegalPositionsPawnful(void* arg)
+{
+	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) arg;
+	Position p;
+	char response[8192];
+	for(uint64_t i=data->startIndex; i<data->startIndex+data->nPositions; i++)
+	{
+		if(indexToBoardPawnful(i, &(p.board), data->pattern))
+		{
+			data->nLegal+=1;
+			data->nLegalWhiteToPlay += (p.board.us ? 0 : 1);
+			posToFen(&p, 1, response);
+			printf("%s\n", response);
+		}
+	}
+
+	return NULL;
+}
+
 
 void countLegalPositions(TBPattern* pattern)
 {
@@ -960,5 +1000,22 @@ void fillSlowIndexStructure(TBPattern* pattern)
 		pattern->nSlow.nSlowIndex = res + res1;
 		pattern->nSlow.nSmallTriangle = res;
 		pattern->nSlow.nRay = res1;
+	}
+}
+
+void strToMaterialKey(char* str, char materialKey[2][5])
+{
+	char* ptr = str+1;
+	int us=0;
+	for(int i=0;i<2;i++)
+		for(int j=0;j<5;j++)
+			materialKey[i][j]=0;
+	while(*ptr != '\0')
+	{
+		if(*(ptr) == 'v')
+			us++;
+		else if(*(ptr) != 'K')
+			materialKey[us][inverseMapping[(int) *ptr]-1] += 1;
+		ptr++;
 	}
 }

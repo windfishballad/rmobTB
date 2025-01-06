@@ -265,6 +265,16 @@ void uciloop()
 			printf("Max slow indices: %" PRIu64 "\n", maxSlowIndex / 1000000);
 			printf("Max legal positions: %" PRIu64 "\n", maxLegal / 1000000);
 		}
+		if(strStartsWith(str, "special"))
+		{
+			TBPattern pattern;
+			strToMaterialKey("KPPvK", pattern.materialKey);
+			completeTBPattern(&pattern);
+			printf("%s\n", pattern.pattern);
+			countLegalPositions(&pattern);
+			printf("%" PRIu64 " legal positions\n", pattern.nLegal);
+			fflush(stdout);
+		}
 
 	}
 

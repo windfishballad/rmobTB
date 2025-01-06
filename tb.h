@@ -151,6 +151,8 @@ int materialKeyIndex(const char materialKey[2][5]);
 
 void reverseMaterialKeyIndex(int key, TBPattern* pattern);
 
+void strToMaterialKey(char* str, char materialKey[2][5]);
+
 uint64_t fileSize(TBPattern* pattern);
 
 void fillSlowIndexStructure(TBPattern* pattern);
@@ -186,6 +188,10 @@ struct threadCountLegalPositionsArguments{
 void* threadCountLegalPositionsPawnless(void* arg);
 
 void* threadCountLegalPositionsPawnful(void* arg);
+
+void* threadPrintLegalPositionsPawnless(void* arg);
+
+void* threadPrintLegalPositionsPawnful(void* arg);
 
 
 
