@@ -30,6 +30,10 @@ extern int inverseMapping[256];
 extern uint32_t combinatorialMappings2[2048], combinatorialMapping3[65536], combinatorialMappings4[1048576];
 extern uint32_t inverseCombinatorialMappings2[4096], inverseCombinatorialMappings3[262144], inverseCombinatorialMappings4[16777216];
 
+extern uint32_t* genericCombinatorials[5][65];
+extern uint32_t* genericCombinatorialsInverse[5][65];
+extern uint32_t combinatorialCoefficients[5][65];
+
 extern int totalPawnful[5], totalPawnless[5];
 
 extern int nThreads;
@@ -41,6 +45,8 @@ typedef struct TBEntry { //struct for a TBEntry in RAM
 	//36 bits for fast index; 24 bits for rmob results (3*8), 36 bits for dto (3*12);
 } TBEntry;
 
+int combinatorial(int k, int n);
+int power(int k, int n);
 
 inline uint64_t getFastIndex(TBEntry* entry)
 {
@@ -147,6 +153,8 @@ int enumerateTBPatterns(TBPattern* res, int cardinality);
 
 void initCombinatorials();
 
+int createCombinatorials(int k,int n, int offset, uint32_t base, uint32_t tail, uint32_t depth, int level);
+
 int materialKeyIndex(const char materialKey[2][5]);
 
 void reverseMaterialKeyIndex(int key, TBPattern* pattern);
@@ -161,17 +169,25 @@ void initPatterns();
 
 void generateKvK();
 
-uint64_t boardToIndexPawnful(Board* b, TBPattern* pattern);
+uint64_t boardToIndexPawnful(Board* b, TBPattern* pattern, uint64_t (*boardToIndexGeneric) (Board*, TBPattern*, int (*)(int)));
 
-uint64_t boardToIndexPawnless(Board *b, TBPattern* pattern);
+uint64_t boardToIndexPawnless(Board* b, TBPattern* pattern, uint64_t (*boardToIndexGeneric) (Board*, TBPattern*, int (*)(int)));
+
+uint64_t boardToSlowIndexPawnfulGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int));
+
+uint64_t boardToSlowIndexPawnlessGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int));
 
 uint64_t boardToIndexPawnfulGeneric(Board* b, TBPattern* pattern,  int (*symmetry)(int));
 
 uint64_t boardToIndexPawnlessGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int));
 
-int indexToBoardPawnful(uint64_t index, Board* b, TBPattern* pattern);
+int indexToBoardPawnful(uint64_t index, Board* b, TBPattern* pattern); //return 1 if pos is legal
 
 int indexToBoardPawnless(uint64_t index, Board* b, TBPattern* pattern); //return 1 if pos is legal
+
+void safeIndexToBoardPawnful(uint64_t index, Board* b, TBPattern* pattern); //index is guaranteed legal already
+
+void safeIndexToBoardPawnless(uint64_t index, Board* b, TBPattern* pattern); //index is guaranteed legal already
 
 void materialKeyIndexInverse(char* res, int index);
 
@@ -192,6 +208,8 @@ void* threadCountLegalPositionsPawnful(void* arg);
 void* threadPrintLegalPositionsPawnless(void* arg);
 
 void* threadPrintLegalPositionsPawnful(void* arg);
+
+
 
 
 

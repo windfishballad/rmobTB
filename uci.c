@@ -195,7 +195,7 @@ void uciloop()
 			graphicBoard(&p.board, response);
 			printf("%s\n", response);
 			int TBkey = TBKey(&p.board);
-			uint64_t index = boardToIndexPawnless(&p.board, &TBPatterns[TBkey]);
+			uint64_t index = boardToIndexPawnless(&p.board, &TBPatterns[TBkey], boardToIndexPawnlessGeneric);
 			materialKeyIndexInverse(response, TBkey);
 			printf("Pattern : %d is %s\n", TBkey, response);
 			printMaterialPattern(response, TBPatterns[TBkey].materialKey);

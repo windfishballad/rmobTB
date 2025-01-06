@@ -46,6 +46,10 @@ int inverseMapping[256];
 uint32_t combinatorialMappings2[2048], combinatorialMappings3[65536], combinatorialMappings4[1048576];
 uint32_t inverseCombinatorialMappings2[4096], inverseCombinatorialMappings3[262144], inverseCombinatorialMappings4[16777216];
 
+uint32_t* genericCombinatorials[5][65];
+uint32_t* genericCombinatorialsInverse[5][65];
+uint32_t combinatorialCoefficients[5][65];
+
 TBPattern TBPatterns[32768];
 
 TBPattern** pawnfuls[5];
@@ -131,6 +135,53 @@ void initInverseMapping()
 	inverseMapping['Q']=5;
 }
 
+int combinatorial(int k, int n)
+{
+	if(k==0)
+		return 1;
+
+	return (combinatorial(k-1,n-1)*n)/k;
+}
+
+int power(int k, int n)
+{
+	if(n==0)
+		return 1;
+	int res=power(k,n/2);
+	return res*res*(n % 2 ? k : 1);
+}
+
+int createCombinatorials(int k,int n, int offset, uint32_t base, uint32_t tail, uint32_t depth, int level)
+{
+	if(level==1)
+	{
+		combinatorialCoefficients[k][n] = combinatorial(k,n);
+		genericCombinatorials[k][n]=(uint32_t *) malloc(combinatorialCoefficients[k][n]*sizeof(uint32_t));
+		genericCombinatorialsInverse[k][n]=(uint32_t *) malloc(power(n,k)*sizeof(uint32_t));
+	}
+
+	int m=offset;
+	if(level==k)
+	{
+		for(int i=base; i<n; i++)
+		{
+
+			genericCombinatorials[k][n][m]=tail + depth*i;
+			genericCombinatorialsInverse[k][n][tail + depth*i] = m;
+			m++;
+		}
+	}
+	else
+	{
+		for(int i=base; i<n; i++)
+			m = createCombinatorials(k, n, m, i+1, tail + depth * i, depth * n, level+1);
+	}
+
+
+	return m;
+
+}
+
 void initCombinatorials()
 {
 	int k=0;
@@ -155,7 +206,23 @@ void initCombinatorials()
 			}
 			k++;
 		}
+
+	createCombinatorials(2, 62, 0, 0, 0, 1, 1);
+	createCombinatorials(2, 61, 0, 0, 0, 1, 1);
+	createCombinatorials(2, 60, 0, 0, 0, 1, 1);
+	createCombinatorials(3, 62, 0, 0, 0, 1, 1);
+	createCombinatorials(3, 61, 0, 0, 0, 1, 1);
+	createCombinatorials(4, 62, 0, 0, 0, 1, 1);
+	createCombinatorials(2, 48, 0, 0, 0, 1, 1);
+	createCombinatorials(2, 47, 0, 0, 0, 1, 1);
+	createCombinatorials(2, 48, 0, 0, 0, 1, 1);
+	createCombinatorials(3, 48, 0, 0, 0, 1, 1);
+	createCombinatorials(3, 47, 0, 0, 0, 1, 1);
+	createCombinatorials(4, 48, 0, 0, 0, 1, 1);
+	createCombinatorials(4, 47, 0, 0, 0, 1, 1);
 }
+
+
 
 
 void materialPattern(TBPattern* res , Board* b)
@@ -463,65 +530,65 @@ uint64_t boardToIndexPawnfulGeneric(Board* board, TBPattern* pattern, int (*symm
 	return res;
 }
 
-uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern)
+uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*boardToIndexGeneric) (Board*, TBPattern*, int (*)(int)))
 {
 	if(board->pieces[0][0] & FIRST_OCTANT)
-		return boardToIndexPawnlessGeneric(board, pattern, squareIdentity);
+		return boardToIndexGeneric(board, pattern, squareIdentity);
 	if(board->pieces[0][0] & SECOND_OCTANT)
-		return boardToIndexPawnlessGeneric(board, pattern, squareFlipAntiDiag);
+		return boardToIndexGeneric(board, pattern, squareFlipAntiDiag);
 	if(board->pieces[0][0] & THIRD_OCTANT)
-			return boardToIndexPawnlessGeneric(board, pattern, squareRotate90);
+			return boardToIndexGeneric(board, pattern, squareRotate90);
 	if(board->pieces[0][0] & FOURTH_OCTANT)
-				return boardToIndexPawnlessGeneric(board, pattern, squareFlipVertical);
+				return boardToIndexGeneric(board, pattern, squareFlipVertical);
 	if(board->pieces[0][0] & FIFTH_OCTANT)
-					return boardToIndexPawnlessGeneric(board, pattern, squareRotate180);
+					return boardToIndexGeneric(board, pattern, squareRotate180);
 	if(board->pieces[0][0] & SIXTH_OCTANT)
-						return boardToIndexPawnlessGeneric(board, pattern, squareFlipDiag);
+						return boardToIndexGeneric(board, pattern, squareFlipDiag);
 	if(board->pieces[0][0] & SEVENTH_OCTANT)
-							return boardToIndexPawnlessGeneric(board, pattern, squareRotate270);
+							return boardToIndexGeneric(board, pattern, squareRotate270);
 
 	if(board->pieces[0][0] & FIRST_RAY)
 	{
 		if(board->pieces[0][1] & UPRIGHTTRIANGLE)
-			return boardToIndexPawnlessGeneric(board, pattern, squareIdentity);
+			return boardToIndexGeneric(board, pattern, squareIdentity);
 		else
-			return boardToIndexPawnlessGeneric(board, pattern, squareFlipAntiDiag);
+			return boardToIndexGeneric(board, pattern, squareFlipAntiDiag);
 	}
 	if(board->pieces[0][0] & SECOND_RAY)
 	{
 		if(board->pieces[0][1] & DOWNRIGHTTRIANGLE)
-			return boardToIndexPawnlessGeneric(board, pattern, squareFlipVertical);
+			return boardToIndexGeneric(board, pattern, squareFlipVertical);
 		else
-			return boardToIndexPawnlessGeneric(board, pattern, squareRotate90);
+			return boardToIndexGeneric(board, pattern, squareRotate90);
 	}
 	if(board->pieces[0][0] & THIRD_RAY)
 	{
 		if(board->pieces[0][1] & UPRIGHTTRIANGLE)
-			return boardToIndexPawnlessGeneric(board, pattern, squareFlipDiag);
+			return boardToIndexGeneric(board, pattern, squareFlipDiag);
 		else
-			return boardToIndexPawnlessGeneric(board, pattern, squareRotate180);
+			return boardToIndexGeneric(board, pattern, squareRotate180);
 	}
 
 	if(board->pieces[0][0] & FOURTH_RAY)
 	{
 		if(board->pieces[0][1] & UPLEFTTRIANGLE)
-			return boardToIndexPawnlessGeneric(board, pattern, squareFlipHorizontal);
+			return boardToIndexGeneric(board, pattern, squareFlipHorizontal);
 		else
-			return boardToIndexPawnlessGeneric(board, pattern, squareRotate270);
+			return boardToIndexGeneric(board, pattern, squareRotate270);
 	}
 
 	//Case left was eight octant
 
-	return boardToIndexPawnlessGeneric(board, pattern, squareFlipHorizontal);
+	return boardToIndexGeneric(board, pattern, squareFlipHorizontal);
 
 }
 
-uint64_t boardToIndexPawnful(Board* board, TBPattern* pattern)
+uint64_t boardToIndexPawnful(Board* board, TBPattern* pattern, uint64_t (*boardToIndexGeneric) (Board*, TBPattern*, int (*)(int)))
 {
 	if(board->pieces[0][0] & RIGHT_HALF)
-		return boardToIndexPawnfulGeneric(board, pattern, squareIdentity);
+		return boardToIndexGeneric(board, pattern, squareIdentity);
 
-	return boardToIndexPawnfulGeneric(board, pattern, squareFlipHorizontal);
+	return boardToIndexGeneric(board, pattern, squareFlipHorizontal);
 }
 
 
@@ -743,6 +810,168 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 		return 0;
 
 	return 1;
+}
+
+
+void safeIndexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
+{
+
+
+	uint64_t current = index;
+
+	board->pieces[0][0] = pdep(squareToSquareBB(current&15), FIRST_OCTANT | FIRST_RAY);
+	current >>= 4;
+
+
+	board->pieces[0][1] = squareToSquareBB(current&63);
+
+	current >>= 6;
+
+	for(int i=0; i<2; i++)
+	{
+		board->pieces[1][i] = 0;
+		for(int j=1;j<5;j++)
+		{
+			int occupation;
+			switch(pattern->materialKey[i][j])
+			{
+			case 0:
+				board->pieces[j+1][i] = 0;
+				break;
+			case 1:
+				board->pieces[j+1][i] = squareToSquareBB(current&63);
+				current >>= 6;
+				break;
+			case 2:
+				occupation = combinatorialMappings2[current&2047];
+				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation);
+				current >>= 11;
+				break;
+			case 3:
+				occupation = combinatorialMappings3[current&65535];
+				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation);
+				current >>= 16;
+				break;
+			case 4:
+				occupation = combinatorialMappings4[current&1048575];
+				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation);
+				current >>= 20;
+				break;
+			}
+		}
+	}
+
+	if(!pattern->symmetric)
+		board->us = current&1;
+	else
+		board->us = 0;
+
+	board->epSquare = 0;
+	board->castlingRooks = 0;
+
+	for(int i=0; i<2;i++)
+	{
+		board->allPieces[i] = 0;
+		for(int j=0; j<6; j++)
+			board->allPieces[i] |= board->pieces[j][i];
+	}
+
+	board->checkers = checkers(board, board->us);
+
+}
+
+void safeIndexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
+{
+
+
+	uint64_t current = index;
+
+
+
+	board->pieces[0][0] = pdep(squareToSquareBB(current&31), RIGHT_HALF);
+	current >>= 5;
+
+
+	board->pieces[0][1] = squareToSquareBB(current&63);
+
+	current >>= 6;
+
+	//Place pawns
+
+	for(int i=0; i<2; i++)
+	{
+		for(int j=0;j<5;j++)
+		{
+			int occupation;
+			switch(pattern->materialKey[i][j])
+			{
+			case 0:
+				board->pieces[j+1][i] = 0;
+				break;
+			case 1:
+				board->pieces[j+1][i] = squareToSquareBB(current&63);
+				current >>= 6;
+				break;
+			case 2:
+				occupation = combinatorialMappings2[current&2047];
+				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation);
+				current >>= 11;
+				break;
+			case 3:
+				occupation = combinatorialMappings3[current&65535];
+				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation);
+				current >>= 16;
+				break;
+			case 4:
+				occupation = combinatorialMappings4[current&1048575];
+				board->pieces[j+1][i] = squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation&63);
+				occupation >>= 6;
+				board->pieces[j+1][i] |= squareToSquareBB(occupation);
+				current >>= 20;
+				break;
+			}
+		}
+	}
+
+	if(!pattern->symmetric)
+		board->us = current&1;
+	else
+		board->us = 0;
+
+	board->epSquare = 0;
+	board->castlingRooks = 0;
+
+	for(int i=0; i<2;i++)
+	{
+		board->allPieces[i] = 0;
+		for(int j=0; j<6; j++)
+			board->allPieces[i] |= board->pieces[j][i];
+	}
+
+	board->checkers = checkers(board, board->us);
+
 }
 
 
@@ -1019,3 +1248,14 @@ void strToMaterialKey(char* str, char materialKey[2][5])
 		ptr++;
 	}
 }
+
+uint64_t boardToSlowIndexPawnlessGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int))
+{
+	return 0;
+}
+
+uint64_t boardToSlowIndexPawnlessGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int))
+{
+	return 0;
+}
+

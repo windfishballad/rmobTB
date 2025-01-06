@@ -17,6 +17,7 @@
 #include "board.h"
 #include "uci.h"
 #include "tb.h"
+#include "types.h"
 
 int main(int argc, char** argv) {
 	printf("Reset mobility tablebase generator by windfishballad\n");

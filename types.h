@@ -53,4 +53,5 @@ inline int compare(const void* a, const void* b)
 
 int sumsTo(int k, int n, int N, int offset, char* res);
 
+
 #endif /* TYPES_H_ */
