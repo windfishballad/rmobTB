@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+ #include <sys/time.h>
 
 #include "board.h"
 #include "uci.h"
@@ -219,6 +219,11 @@ void uciloop()
 			ptr = strtok(NULL, " ");
 			int n = atoi(ptr);
 			uint64_t totalIndex=0, totalSlowIndex=0, totalLegal=0, maxIndex=0, maxSlowIndex=0, maxLegal=0;
+
+			struct timeval time;
+			gettimeofday(&time, NULL);
+			int64_t now = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+
 			for(int k=2; k<=n;k++)
 			{
 				printf("Cardinality %d - total pawnless %d - total pawnful %d\n", k, totalPawnless[k-2], totalPawnful[k-2]);
@@ -258,9 +263,22 @@ void uciloop()
 					fflush(stdout);
 				}
 			}
+
+			gettimeofday(&time, NULL);
+			int64_t then = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+			int64_t elapsed = then - now;
+			int64_t days = elapsed / (24*60*60*1000);
+			elapsed = elapsed % (24*60*60*1000);
+			int64_t hours = elapsed / (60*60*1000);
+			elapsed = elapsed % (60*60*1000);
+			int64_t minutes = elapsed / (60*1000);
+			elapsed = elapsed % (60*1000);
+			int64_t seconds = elapsed / 1000;
+			elapsed = elapsed % 1000;
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
 			printf("Total indices: %" PRIu64 "\n", totalIndex / 1000000);
 			printf("Total slow indices: %" PRIu64 "\n", totalSlowIndex / 1000000);
-			printf("Total legal positions: %" PRIu64 "\n", totalLegal / 1000000);
+			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
 			printf("Max indices: %" PRIu64 "\n", maxIndex / 1000000);
 			printf("Max slow indices: %" PRIu64 "\n", maxSlowIndex / 1000000);
 			printf("Max legal positions: %" PRIu64 "\n", maxLegal / 1000000);

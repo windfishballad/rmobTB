@@ -38,66 +38,24 @@ extern int totalPawnful[5], totalPawnless[5];
 
 extern int nThreads;
 
+typedef struct rMobScore
+{
+	uint16_t dto;
+	char rMob;
+};
+
 
 typedef struct TBEntry { //struct for a TBEntry in RAM
-	uint64_t data1;
-	uint32_t data2;
-	//36 bits for fast index; 24 bits for rmob results (3*8), 36 bits for dto (3*12);
+	uint64_t alpha;
+	uint64_t beta;
+	//24 bits for rmob results (3*8) at g1.0 accrual, -g1.0 accrual, natural accrual; 33 bits (3*11) for dto at g1.0 accrual, -g1.0 accrual, natural accrual. 3 bits for already set, 1 bit for legal, 7 bits for number of legal moves.
 } TBEntry;
 
 int combinatorial(int k, int n);
 int power(int k, int n);
 
-inline uint64_t getFastIndex(TBEntry* entry)
-{
-	return (entry->data1 & 0xFFFFFFFFF);
-}
-inline void setFastIndex(uint64_t index, TBEntry* entry)
-{
-	entry->data1 &= (~ (uint64_t) 0xFFFFFFFFF);
-	entry->data1 |= index;
-}
 
-inline char getRmobResult(TBEntry* entry, int index)
-{
-	uint8_t bits = (uint8_t) (entry->data1 >> (36+8*index))&((uint64_t) 0xFF);
-	return *( (char*) &bits);
 }
-inline void setRmobResult(TBEntry* entry, int index, char rmob)
-{
-	uint8_t bits = *((uint8_t*) &rmob);
-	entry->data1 &= ~(((uint64_t) 0xFF) << (36+8*index));
-	entry->data1 |= ((uint64_t) bits) << (36+8*index);
-}
-
-inline uint16_t getDTO(TBEntry* entry, int index)
-{
-	if(index == 0)
-
-		return (uint16_t) ((entry->data1 >> 60) | ((entry->data2 & ((uint64_t) 0xFF)) << 4));
-	else
-		return (uint16_t) ((entry->data2) >> (8 + 12*index)) & ((uint64_t) 0xFFF);
-}
-
-inline void setDTO(TBEntry* entry, int index, uint16_t dto)
-{
-	if(index == 0)
-	{
-		uint64_t data1bits = (uint64_t) (dto & (uint16_t) 0xF);
-		uint32_t data2bits = (uint32_t) ((dto >> 4));
-		entry->data1 &= ~(((uint64_t) 0xF) << 60);
-		entry->data1 |= data1bits << 60;
-		entry->data2 &= ~((uint32_t) 0xFF);
-		entry->data2 |= data2bits;
-	}
-	else
-	{
-		entry->data2 &= ~(((uint32_t) 0xFF) << (4+12*index));
-		entry->data2 |= ((uint32_t) dto) << (4*12*index);
-	}
-}
-
-
 
 typedef struct SlowIndexStructure {
 	uint64_t nSlowIndex;

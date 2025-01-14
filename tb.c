@@ -29,6 +29,8 @@ const uint64_t FIRST_OCTANT = (16+32+64) + ((16+32)<<8)+(16 << 16);
 
 const uint64_t ANTIDIAGONAL = ((uint64_t) 128) + (64 << 8) + (32 << 16) + (16 << 24) + (((uint64_t) 8) << 32) + (((uint64_t) 4) << 40) + (((uint64_t) 2) << 48) + (((uint64_t) 1) << 56);
 
+const uint64_t DIAGONAL = ((uint64_t) 1) + (2 << 8) + (4 << 16) + (8 << 24) + (((uint64_t) 16) << 32) + (((uint64_t) 32) << 40) + (((uint64_t) 64) << 48) + (((uint64_t) 128) << 56);
+
 const uint64_t FIRST_RAY = 128 + (64 << 8) + (32 << 16) + (16 << 24);
 
 uint64_t SECOND_OCTANT, THIRD_OCTANT, FOURTH_OCTANT, FIFTH_OCTANT, SIXTH_OCTANT, SEVENTH_OCTANT, EIGHTH_OCTANT;
@@ -36,6 +38,8 @@ uint64_t SECOND_OCTANT, THIRD_OCTANT, FOURTH_OCTANT, FIFTH_OCTANT, SIXTH_OCTANT,
 uint64_t SECOND_RAY, THIRD_RAY, FOURTH_RAY;
 
 uint64_t UPRIGHTTRIANGLE, UPLEFTTRIANGLE, DOWNLEFTTRIANGLE, DOWNRIGHTTRIANGLE;
+
+uint64_t SHALLOW_UPRIGHT_TRIANGLE, SHALLOW_DOWNLEFT_TRIANGLE, SHALLOW_DOWNRIGHT_TRIANGLE, SHALLOW_UPLEFT_TRIANGLE;
 
 uint64_t PAWN_REGION;
 
@@ -121,6 +125,10 @@ void initPatterns()
 	DOWNLEFTTRIANGLE = bbFlipVertically(UPLEFTTRIANGLE);
 	DOWNRIGHTTRIANGLE = bbFlipVertically(UPRIGHTTRIANGLE);
 	PAWN_REGION = RANK_BB[1] | RANK_BB[2] | RANK_BB[3] | RANK_BB[4] | RANK_BB[5] | RANK_BB[6];
+	SHALLOW_UPRIGHT_TRIANGLE = UPRIGHTTRIANGLE & (~ ANTIDIAGONAL);
+	SHALLOW_DOWNLEFT_TRIANGLE = DOWNLEFTTRIANGLE & (~ ANTIDIAGONAL);
+	SHALLOW_UPLEFT_TRIANGLE = UPLEFTTRIANGLE & (~ DIAGONAL);
+	SHALLOW_DOWNRIGHT_TRIANGLE = DOWNRIGHTTRIANGLE & (~ DIAGONAL);
 
 	fflush(stdout);
 }
@@ -549,32 +557,128 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 
 	if(board->pieces[0][0] & FIRST_RAY)
 	{
-		if(board->pieces[0][1] & UPRIGHTTRIANGLE)
+		if(board->pieces[0][1] & SHALLOW_UPRIGHT_TRIANGLE)
 			return boardToIndexGeneric(board, pattern, squareIdentity);
-		else
+		else if(board->pieces[0][1] & SHALLOW_DOWNLEFT_TRIANGLE)
 			return boardToIndexGeneric(board, pattern, squareFlipAntiDiag);
+		else
+		{
+			for(int i=0; i<2; i++)
+				for(int j=2;j<6;j++)
+				{
+					uint64_t upperRightPieces = board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE);
+					uint64_t lowerLeftPieces = board->pieces[j][i] & (SHALLOW_DOWNLEFT_TRIANGLE);
+					while(lowerLeftPieces)
+					{
+						if(!upperRightPieces)
+							return boardToIndexGeneric(board, pattern, squareFlipAntiDiag);
+						int square = pop_lsb(&lowerLeftPieces);
+						int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+						if(square < visAvis)
+							return boardToIndexGeneric(board, pattern, squareFlipAntiDiag);
+						if(square > visAvis)
+							return boardToIndexGeneric(board, pattern, squareIdentity);
+					}
+					if(upperRightPieces)
+						return boardToIndexGeneric(board, pattern, squareIdentity);
+				}
+			return boardToIndexGeneric(board, pattern, squareIdentity);
+		}
+
 	}
+
 	if(board->pieces[0][0] & SECOND_RAY)
 	{
-		if(board->pieces[0][1] & DOWNRIGHTTRIANGLE)
+		if(board->pieces[0][1] & SHALLOW_DOWNRIGHT_TRIANGLE)
 			return boardToIndexGeneric(board, pattern, squareFlipVertical);
-		else
+		else if(board->pieces[0][1] & SHALLOW_UPLEFT_TRIANGLE)
 			return boardToIndexGeneric(board, pattern, squareRotate90);
+		else
+		{
+			for(int i=0; i<2; i++)
+				for(int j=2;j<6;j++)
+				{
+					uint64_t upperRightPieces = board->pieces[j][i] & (SHALLOW_DOWNRIGHT_TRIANGLE);
+					uint64_t lowerLeftPieces = board->pieces[j][i] & (SHALLOW_UPLEFT_TRIANGLE);
+					while(lowerLeftPieces)
+					{
+						if(!upperRightPieces)
+							return boardToIndexGeneric(board, pattern, squareRotate90);
+						int square = pop_lsb(&lowerLeftPieces);
+						int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+						if(square < visAvis)
+							return boardToIndexGeneric(board, pattern, squareRotate90);
+						if(square > visAvis)
+							return boardToIndexGeneric(board, pattern, squareFlipVertical);
+					}
+					if(upperRightPieces)
+						return boardToIndexGeneric(board, pattern, squareFlipVertical);
+				}
+			return boardToIndexGeneric(board, pattern, squareFlipVertical);
+		}
 	}
 	if(board->pieces[0][0] & THIRD_RAY)
 	{
-		if(board->pieces[0][1] & UPRIGHTTRIANGLE)
+		if(board->pieces[0][1] & SHALLOW_UPRIGHT_TRIANGLE)
 			return boardToIndexGeneric(board, pattern, squareFlipDiag);
-		else
+		else if(board->pieces[0][1] & SHALLOW_DOWNLEFT_TRIANGLE)
 			return boardToIndexGeneric(board, pattern, squareRotate180);
+		else
+		{
+			for(int i=0; i<2; i++)
+				for(int j=2;j<6;j++)
+				{
+					uint64_t upperRightPieces = board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE);
+					uint64_t lowerLeftPieces = board->pieces[j][i] & (SHALLOW_DOWNLEFT_TRIANGLE);
+					while(lowerLeftPieces)
+					{
+						if(!upperRightPieces)
+							return boardToIndexGeneric(board, pattern, squareRotate180);
+						int square = pop_lsb(&lowerLeftPieces);
+						int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+						if(square < visAvis)
+							return boardToIndexGeneric(board, pattern, squareRotate180);
+						if(square > visAvis)
+							return boardToIndexGeneric(board, pattern, squareFlipDiag);
+					}
+					if(upperRightPieces)
+						return boardToIndexGeneric(board, pattern, squareFlipDiag);
+				}
+			return boardToIndexGeneric(board, pattern, squareFlipDiag);
+		}
 	}
 
 	if(board->pieces[0][0] & FOURTH_RAY)
 	{
-		if(board->pieces[0][1] & UPLEFTTRIANGLE)
+		if(board->pieces[0][1] & SHALLOW_UPLEFT_TRIANGLE)
 			return boardToIndexGeneric(board, pattern, squareFlipHorizontal);
-		else
+		else if(board->pieces[0][1] & SHALLOW_DOWNRIGHT_TRIANGLE)
 			return boardToIndexGeneric(board, pattern, squareRotate270);
+		else
+		{
+			{
+				for(int i=0; i<2; i++)
+					for(int j=2;j<6;j++)
+					{
+						uint64_t upperRightPieces = board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE);
+						uint64_t lowerLeftPieces = board->pieces[j][i] & (SHALLOW_DOWNLEFT_TRIANGLE);
+						while(lowerLeftPieces)
+						{
+							if(!upperRightPieces)
+								return boardToIndexGeneric(board, pattern, squareRotate270);
+							int square = pop_lsb(&lowerLeftPieces);
+							int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+							if(square < visAvis)
+								return boardToIndexGeneric(board, pattern, squareRotate270);
+							if(square > visAvis)
+								return boardToIndexGeneric(board, pattern, squareFlipHorizontal);
+						}
+						if(upperRightPieces)
+							return boardToIndexGeneric(board, pattern, squareFlipHorizontal);
+					}
+				return boardToIndexGeneric(board, pattern, squareFlipHorizontal);
+			}
+		}
 	}
 
 	//Case left was eight octant
@@ -679,9 +783,41 @@ int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 			board->allPieces[i] |= board->pieces[j][i];
 	}
 
-	////Check for collisions
-	if(popcnt(board->allPieces[0] | board->allPieces[1]) != pattern->cardinality + 2)
+	uint64_t occupation = board->allPieces[0] | board->allPieces[1];
+
+	//Check for collisions
+	if(popcnt(occupation) != pattern->cardinality + 2)
 		return 0;
+
+	//Only allow one version of symmetry along the antidiagnoal if both kings are on it
+	//In a specific piece order, the highest one on the upper right must come before the lower one on the lower right.
+
+
+
+	if((board->pieces[0][0] & FIRST_RAY) && (board->pieces[0][1] & ANTIDIAGONAL))
+	{
+		for(int i=0; i<2; i++)
+				for(int j=2;j<6;j++)
+				{
+					uint64_t upperRightPieces = board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE);
+					uint64_t lowerLeftPieces = board->pieces[j][i] & (SHALLOW_DOWNLEFT_TRIANGLE);
+					while(lowerLeftPieces)
+					{
+						if(!upperRightPieces)
+							return 0;
+						int square = pop_lsb(&lowerLeftPieces);
+						int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+						if(square < visAvis)
+							return 0;
+						if(square > visAvis)
+							goto good;
+					}
+					if(upperRightPieces)
+						goto good;
+				}
+	}
+
+good:
 
 	//Check legality of position
 
@@ -689,15 +825,32 @@ int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 	if(checkers(board, 1 - board->us))
 			return 0;
 
+	//Check physicality of the position
+
+
 
 	board->checkers = checkers(board, board->us);
 
-	//No more than two checkers
+	//No more than two checkers and no more than one checker per movement type
 
-	if(popcnt(board->checkers) > 2)
+
+
+	int checkers = board->checkers;
+	int kingSquare = squareBBToSquare(board->pieces[0][board->us]);
+
+
+
+	if(popcnt(checkers) > 2)
 		return 0;
 
+	if(popcnt(checkers&knightAttacks[kingSquare]) > 2)
+		return 0;
 
+	if(popcnt(checkers&rookAttacks[kingSquare][pext(occupation, rookMasks[kingSquare])]) > 1)
+		return 0;
+
+	if(popcnt(checkers&bishopAttacks[kingSquare][pext(occupation, bishopMasks[kingSquare])]) > 1)
+		return 0;
 
 
 	return 1;
@@ -787,8 +940,10 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 			board->allPieces[i] |= board->pieces[j][i];
 	}
 
+	uint64_t occupation = board->allPieces[0] | board->allPieces[1];
+
 	//Check for collisions
-	if(popcnt(board->allPieces[0] | board->allPieces[1]) != pattern->cardinality + 2)
+	if(popcnt(occupation) != pattern->cardinality + 2)
 		return 0;
 
 	//Check that pawns are where they should be
@@ -804,10 +959,35 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 
 	board->checkers = checkers(board, board->us);
 
-	//No more than two checkers
+	//Check physicality of the position
 
-	if(popcnt(board->checkers) > 2)
+	//No more than two checkers and no more than one checker per movement type
+
+
+
+	int checkers = board->checkers;
+	int kingSquare = squareBBToSquare(board->pieces[0][board->us]);
+
+
+
+	if(popcnt(checkers) > 2)
 		return 0;
+
+	if(popcnt(checkers&knightAttacks[kingSquare]) > 2)
+		return 0;
+
+	if(popcnt(checkers&rookAttacks[kingSquare][pext(occupation, rookMasks[kingSquare])]) > 1)
+		return 0;
+
+	if(popcnt(checkers&bishopAttacks[kingSquare][pext(occupation, bishopMasks[kingSquare])]) > 1)
+		return 0;
+
+	// If a pawn checks it is the only checker
+
+	if(popcnt(checkers) == 2 && (checkers & board->pieces[0][1-board->us]))
+		return 0;
+
+
 
 	return 1;
 }
@@ -1254,7 +1434,7 @@ uint64_t boardToSlowIndexPawnlessGeneric(Board* b, TBPattern* pattern, int (*sym
 	return 0;
 }
 
-uint64_t boardToSlowIndexPawnlessGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int))
+uint64_t boardToSlowIndexPawnfulGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int))
 {
 	return 0;
 }
