@@ -80,40 +80,102 @@ void uciloop()
 
 		}
 
-		if(strStartsWith(str, "perft"))
+		if(strStartsWith(str, "perft "))
+		{
+
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			struct timeval time;
+			gettimeofday(&time, NULL);
+			int64_t now = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+
+			uint64_t n = perft(&p.board, atoi(ptr));
+
+
+			gettimeofday(&time, NULL);
+			int64_t then = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+			int64_t elapsed = then - now;
+			int64_t days = elapsed / (24*60*60*1000);
+			elapsed = elapsed % (24*60*60*1000);
+			int64_t hours = elapsed / (60*60*1000);
+			elapsed = elapsed % (60*60*1000);
+			int64_t minutes = elapsed / (60*1000);
+			elapsed = elapsed % (60*1000);
+			int64_t seconds = elapsed / 1000;
+			elapsed = elapsed % 1000;
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+
+
+			printf("%" PRIu64 "\n",n);
+			fflush(stdout);
+
+		}
+
+		if(strStartsWith(str, "perft2"))
+		{
+
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			struct timeval time;
+			gettimeofday(&time, NULL);
+			int64_t now = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+
+			uint64_t n = perft2(&p.board, atoi(ptr));
+
+
+			gettimeofday(&time, NULL);
+			int64_t then = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+			int64_t elapsed = then - now;
+			int64_t days = elapsed / (24*60*60*1000);
+			elapsed = elapsed % (24*60*60*1000);
+			int64_t hours = elapsed / (60*60*1000);
+			elapsed = elapsed % (60*60*1000);
+			int64_t minutes = elapsed / (60*1000);
+			elapsed = elapsed % (60*1000);
+			int64_t seconds = elapsed / 1000;
+			elapsed = elapsed % 1000;
+			//printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+
+
+			printf("%" PRIu64 "\n",n);
+			fflush(stdout);
+
+		}
+
+
+		if(strStartsWith(str, "rootPerft "))
 		{
 
 			ptr = strtok(str, " ");
 			ptr = strtok(NULL, " ");
 			//clock_t start = clock();
-			uint64_t n = perftRoot(&p.board, atoi(ptr), response);
-			//printf("%" PRIu64 "\n", perftRoot(&p.board, atoi(ptr), response));
+			printf("%" PRIu64 "\n", perftRoot(&p.board, atoi(ptr), response));
 			//double time = ((double) (clock() - start)) / CLOCKS_PER_SEC;
-			//printf("%s\n", response);
-			printf("%" PRIu64 "\n",n);
+			printf("%s\n", response);
 			//printf("Time taken: %f seconds\n", time);
 			fflush(stdout);
 
 			*response = '\0';
 
 		}
-		if(strStartsWith(str, "rootPerft"))
-				{
 
-					ptr = strtok(str, " ");
-					ptr = strtok(NULL, " ");
-					//clock_t start = clock();
-					uint64_t n = perftRoot(&p.board, atoi(ptr), response);
-					printf("%" PRIu64 "\n", perftRoot(&p.board, atoi(ptr), response));
-					//double time = ((double) (clock() - start)) / CLOCKS_PER_SEC;
-					printf("%s\n", response);
-					printf("%" PRIu64 "\n",n);
-					//printf("Time taken: %f seconds\n", time);
-					fflush(stdout);
+		if(strStartsWith(str, "rootPerft2"))
+		{
 
-					*response = '\0';
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			//clock_t start = clock();
+			printf("%" PRIu64 "\n", perftRoot2(&p.board, atoi(ptr), response));
+			//double time = ((double) (clock() - start)) / CLOCKS_PER_SEC;
+			printf("%s\n", response);
+			//printf("Time taken: %f seconds\n", time);
+			fflush(stdout);
 
-				}
+			*response = '\0';
+
+		}
+
+
 		if(strStartsWith(str, "betweenBB"))
 		{
 
@@ -136,10 +198,19 @@ void uciloop()
 			fflush(stdout);
 			*response='\0';
 		}
-		if(strStartsWith(str, "allmoves"))
+		if(strStartsWith(str, "allmoves "))
 		{
 			Move moves[250];
 			int n = generate(&p.board, moves);
+			printf("%d\n", printMoves(&p.board, moves, n, response));
+			printf("%s\n", response);
+			fflush(stdout);
+			*response='\0';
+		}
+		if(strStartsWith(str, "allmoves2"))
+		{
+			Move moves[250];
+			int n = generate2(&p.board, moves);
 			printf("%d\n", printMoves(&p.board, moves, n, response));
 			printf("%s\n", response);
 			fflush(stdout);
@@ -292,6 +363,31 @@ void uciloop()
 			countLegalPositions(&pattern);
 			printf("%" PRIu64 " legal positions\n", pattern.nLegal);
 			fflush(stdout);
+		}
+
+		if(strStartsWith(str, "testRMob"))
+		{
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			rMobScore score;
+			TBEntry entry;
+
+			score.rMob = (char) atoi(ptr);
+			ptr = strtok(NULL, " ");
+
+			score.dto = (uint16_t) atoi(ptr);
+
+			ptr = strtok(NULL, " ");
+			int context = atoi(ptr);
+
+			ptr = strtok(NULL, " ");
+			int index = atoi(ptr);
+
+			setRmob(index, context, score, &entry);
+
+			rMobScore score2 = getRmob(index, context, &entry);
+
+			printf("%d ; % d\n", score2.rMob, score2.dto);
 		}
 
 	}
