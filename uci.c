@@ -134,7 +134,7 @@ void uciloop()
 			elapsed = elapsed % (60*1000);
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
-			//printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
 
 
 			printf("%" PRIu64 "\n",n);
@@ -245,6 +245,7 @@ void uciloop()
 				int n = atoi(ptr);
 				int total=0;
 				uint64_t totalSize=0;
+				uint64_t totalRamSize = 0;
 				TBPattern patterns[10000];
 				for(int k=2; k<=n; k++)
 					total += enumerateTBPatterns(&patterns[total], k);
@@ -253,11 +254,12 @@ void uciloop()
 					uint64_t size = patterns[i].nSlow.nSlowIndex;
 					uint64_t ramSize = patterns[i].nIndex;
 					totalSize += size;
+					totalRamSize +=  ramSize;
 					printMaterialPattern(response, patterns[i].materialKey);
 					printf("%s : %" PRIu64 "; %" PRIu64 "\n", response, ramSize / 1000000, size/1000000);
 					*response = '\0';
 				}
-				printf("%d files, %" PRIu64 " size\n", total, totalSize/1000000);
+				printf("%d files, %" PRIu64 " ram size; %" PRIu64 " size\n", total, totalRamSize/1000000, totalSize/1000000);
 				fflush(stdout);
 
 		}

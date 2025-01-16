@@ -43,6 +43,9 @@ uint64_t SHALLOW_UPRIGHT_TRIANGLE, SHALLOW_DOWNLEFT_TRIANGLE, SHALLOW_DOWNRIGHT_
 
 uint64_t PAWN_REGION;
 
+int kingPatterns[462];
+int inverseKingPatterns[4096];
+
 int nThreads=30;
 
 int inverseMapping[256];
@@ -374,10 +377,10 @@ uint64_t fileSize(TBPattern* pattern)
 {
 	uint64_t res = pattern->symmetric ? 1 : 2; //side to move
 	if(pattern->pawnful)
-		res<<=5; //white king in rightmost half
+		res<<=11; //white king in rightmost half; black king anywhere
 	else
-		res<<=4; //white king in bottom right triangle
-	res<<=6; //black king
+		res<<=9; //king patterns
+
 	for(int i=0; i<2; i++)
 		for(int j=0; j<5;j++)
 		{
@@ -407,11 +410,17 @@ uint64_t boardToIndexPawnlessGeneric(Board* board, TBPattern* pattern, int (*sym
 	uint64_t res=0;
 	int loc=0;
 
-	uint64_t whiteKingSquare = squareBBToSquare((pext(squareToSquareBB(symmetry(squareBBToSquare(board->pieces[0][0]))), FIRST_OCTANT | FIRST_RAY)));
-	res |= whiteKingSquare;
-	loc += 4;
-	res |= symmetry(squareBBToSquare(board->pieces[0][1])) << loc;
-	loc += 6;
+	if(!pattern->symmetric)
+	{
+			res = board->us;
+			loc += 1;
+	}
+
+	uint64_t whiteKingSquare = symmetry(squareBBToSquare(board->pieces[0][0]));
+	uint64_t blackKingSquare = symmetry(squareBBToSquare(board->pieces[0][1]));
+
+	res |= (inverseKingPatterns[whiteKingSquare + (blackKingSquare << 6)]) << loc;
+
 	for(int i=0; i<2; i++)
 		for(int j=1;j<5;j++)
 		{
@@ -465,8 +474,7 @@ uint64_t boardToIndexPawnlessGeneric(Board* board, TBPattern* pattern, int (*sym
 			}
 		}
 
-	if(!pattern->symmetric)
-		res |= board->us << loc;
+
 	return res;
 }
 
@@ -474,6 +482,12 @@ uint64_t boardToIndexPawnfulGeneric(Board* board, TBPattern* pattern, int (*symm
 {
 	uint64_t res=0;
 	int loc=0;
+
+	if(!pattern->symmetric)
+	{
+			res |= board->us;
+			loc += 1;
+	}
 
 	uint64_t whiteKingSquare = squareBBToSquare((pext(squareToSquareBB(symmetry(squareBBToSquare(board->pieces[0][0]))), RIGHT_HALF)));
 	res |= whiteKingSquare;
@@ -533,8 +547,7 @@ uint64_t boardToIndexPawnfulGeneric(Board* board, TBPattern* pattern, int (*symm
 			}
 		}
 
-	if(!pattern->symmetric)
-		res |= board->us << loc;
+
 	return res;
 }
 
@@ -699,22 +712,30 @@ uint64_t boardToIndexPawnful(Board* board, TBPattern* pattern, uint64_t (*boardT
 int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 {
 
-
 	uint64_t current = index;
 
-	if((current&15) > 9)
+	if(!pattern->symmetric)
+	{
+		board->us = current&1;
+		current >>=1;
+	}
+	else
+		board->us = 0;
+
+
+
+	if((current&511) > 461)
 		return 0;
 
-	board->pieces[0][0] = pdep(squareToSquareBB(current&15), FIRST_OCTANT | FIRST_RAY);
-	current >>= 4;
+	int kingSquares = kingPatterns[current&511];
+	current >>= 9;
 
+	board->pieces[0][0] = squareToSquareBB(kingSquares&63);
 
-	board->pieces[0][1] = squareToSquareBB(current&63);
+	kingSquares >>= 6;
 
-	if((board->pieces[0][0] & FIRST_RAY) && !(board->pieces[0][1] & UPRIGHTTRIANGLE))
-		return 0;
+	board->pieces[0][1] = squareToSquareBB(kingSquares);
 
-	current >>= 6;
 
 	for(int i=0; i<2; i++)
 	{
@@ -768,10 +789,7 @@ int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 		}
 	}
 
-	if(!pattern->symmetric)
-		board->us = current&1;
-	else
-		board->us = 0;
+
 
 	board->epSquare = 0;
 	board->castlingRooks = 0;
@@ -862,6 +880,14 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 
 	uint64_t current = index;
 
+	if(!pattern->symmetric)
+	{
+		board->us = current&1;
+		current >>=1;
+	}
+	else
+		board->us = 0;
+
 
 
 	board->pieces[0][0] = pdep(squareToSquareBB(current&31), RIGHT_HALF);
@@ -925,10 +951,6 @@ int indexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 		}
 	}
 
-	if(!pattern->symmetric)
-		board->us = current&1;
-	else
-		board->us = 0;
 
 	board->epSquare = 0;
 	board->castlingRooks = 0;
@@ -999,13 +1021,24 @@ void safeIndexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 
 	uint64_t current = index;
 
-	board->pieces[0][0] = pdep(squareToSquareBB(current&15), FIRST_OCTANT | FIRST_RAY);
-	current >>= 4;
+	if(!pattern->symmetric)
+	{
+		board->us = current&1;
+		current >>=1;
+	}
+	else
+		board->us = 0;
 
 
-	board->pieces[0][1] = squareToSquareBB(current&63);
+	int kingSquares = kingPatterns[current&511];
+	current >>= 9;
 
-	current >>= 6;
+	board->pieces[0][0] = squareToSquareBB(kingSquares&63);
+
+	kingSquares >>= 6;
+
+	board->pieces[0][1] = squareToSquareBB(kingSquares);
+
 
 	for(int i=0; i<2; i++)
 	{
@@ -1053,10 +1086,7 @@ void safeIndexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 		}
 	}
 
-	if(!pattern->symmetric)
-		board->us = current&1;
-	else
-		board->us = 0;
+
 
 	board->epSquare = 0;
 	board->castlingRooks = 0;
@@ -1078,7 +1108,13 @@ void safeIndexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 
 	uint64_t current = index;
 
-
+	if(!pattern->symmetric)
+	{
+		board->us = current&1;
+		current >>=1;
+	}
+	else
+		board->us = 0;
 
 	board->pieces[0][0] = pdep(squareToSquareBB(current&31), RIGHT_HALF);
 	current >>= 5;
@@ -1134,11 +1170,6 @@ void safeIndexToBoardPawnful(uint64_t index, Board* board, TBPattern* pattern)
 			}
 		}
 	}
-
-	if(!pattern->symmetric)
-		board->us = current&1;
-	else
-		board->us = 0;
 
 	board->epSquare = 0;
 	board->castlingRooks = 0;
@@ -1365,9 +1396,7 @@ void fillSlowIndexStructure(TBPattern* pattern)
 	}
 	else
 	{
-		uint64_t res=6, res1 = 4; //white King in small Triangle; white King in ray
-		res *= 63; // Black King
-		res1 *= 35; //Black King
+		uint64_t res=462; //King patterns
 
 		uint64_t nPiecesPlaced = 2;
 
@@ -1380,35 +1409,27 @@ void fillSlowIndexStructure(TBPattern* pattern)
 					break;
 				case 1:
 					res*=(64-nPiecesPlaced);
-					res1*=(64-nPiecesPlaced);
 					nPiecesPlaced+=1;
 					break;
 				case 2:
 					res*=(64-nPiecesPlaced)*(64-nPiecesPlaced-1)/2;
-					res1*=(64-nPiecesPlaced)*(64-nPiecesPlaced-1)/2;
 					nPiecesPlaced+=2;
 					break;
 				case 3:
 					res*=(64-nPiecesPlaced)*(64-nPiecesPlaced-1)*(64-nPiecesPlaced-2)/6;
-					res1*=(64-nPiecesPlaced)*(64-nPiecesPlaced-1)*(64-nPiecesPlaced-2)/6;
 					nPiecesPlaced+=3;
 					break;
 				case 4:
 					res*=(64-nPiecesPlaced)*(64-nPiecesPlaced-1)*(64-nPiecesPlaced-2)*(64-nPiecesPlaced-3)/24;
-					res1*=(64-nPiecesPlaced)*(64-nPiecesPlaced-1)*(64-nPiecesPlaced-2)*(64-nPiecesPlaced-3)/24;
 					nPiecesPlaced+=4;
 					break;
 				}
 			}
 
 		if(!pattern->symmetric)
-		{
 			res*=2;
-			res1*=2;
-		}
-		pattern->nSlow.nSlowIndex = res + res1;
-		pattern->nSlow.nSmallTriangle = res;
-		pattern->nSlow.nRay = res1;
+
+		pattern->nSlow.nSlowIndex = res;
 	}
 }
 
@@ -1437,5 +1458,43 @@ uint64_t boardToSlowIndexPawnlessGeneric(Board* b, TBPattern* pattern, int (*sym
 uint64_t boardToSlowIndexPawnfulGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int))
 {
 	return 0;
+}
+
+void fillKingPatterns()
+{
+	int count=0;
+
+	//King in bottom triangle
+
+	uint64_t whiteKingSquares = FIRST_OCTANT;
+
+	while(whiteKingSquares)
+	{
+		int square = pop_lsb(&whiteKingSquares);
+		uint64_t blackKingSquares = ~ (squareToSquareBB(square) | kingAttacks[square]);
+		while(blackKingSquares)
+		{
+			kingPatterns[count] = square + 64 * pop_lsb(&blackKingSquares);
+			inverseKingPatterns[kingPatterns[count]] = count;
+			count++;
+		}
+	}
+
+	whiteKingSquares = FIRST_RAY;
+
+	while(whiteKingSquares)
+	{
+		int square = pop_lsb(&whiteKingSquares);
+		uint64_t blackKingSquares = UPRIGHTTRIANGLE & ~ (squareToSquareBB(square) | kingAttacks[square]);
+		while(blackKingSquares)
+		{
+			kingPatterns[count] = square + 64 * pop_lsb(&blackKingSquares);
+			inverseKingPatterns[kingPatterns[count]] = count;
+			count++;
+		}
+	}
+
+	printf("%d\n", count);
+
 }
 

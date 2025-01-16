@@ -123,8 +123,6 @@ int power(int k, int n);
 
 typedef struct SlowIndexStructure {
 	uint64_t nSlowIndex;
-	uint64_t nSmallTriangle;
-	uint64_t nRay;
 	uint64_t nKingOnRim;
 	uint64_t nKingInMiddle;
 } SlowIndexStructure;
@@ -231,7 +229,7 @@ void* threadPrintLegalPositionsPawnless(void* arg);
 
 void* threadPrintLegalPositionsPawnful(void* arg);
 
-
+void fillKingPatterns();
 
 
 
