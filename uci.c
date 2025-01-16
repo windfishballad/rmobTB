@@ -255,7 +255,7 @@ void uciloop()
 					uint64_t ramSize = patterns[i].nIndex;
 					totalSize += size;
 					totalRamSize +=  ramSize;
-					printMaterialPattern(response, patterns[i].materialKey);
+					printMaterialPattern(response, patterns[i].materialKey, patterns[i].sumOfRanks);
 					printf("%s : %" PRIu64 "; %" PRIu64 "\n", response, ramSize / 1000000, size/1000000);
 					*response = '\0';
 				}
@@ -271,7 +271,7 @@ void uciloop()
 			uint64_t index = boardToIndexPawnless(&p.board, &TBPatterns[TBkey], boardToIndexPawnlessGeneric);
 			materialKeyIndexInverse(response, TBkey);
 			printf("Pattern : %d is %s\n", TBkey, response);
-			printMaterialPattern(response, TBPatterns[TBkey].materialKey);
+			printMaterialPattern(response, TBPatterns[TBkey].materialKey, TBPatterns[TBkey].sumOfRanks);
 			printf("Pattern : %d is %s\n", TBkey, response);
 			printf("Index : %"  PRIu64 "\n\n", index);
 			printf("White king index : %" PRIu64 "\n\n", index&15);

@@ -130,10 +130,11 @@ typedef struct SlowIndexStructure {
 typedef struct TBPattern {
 	char materialKey[2][5];
 	char pawnful;
+	char sumOfRanks;
 	char symmetric;
 	char cardinality;
 	char blackCardinality;
-	char pattern[8];
+	char pattern[11];
 	uint64_t nIndex;
 	uint64_t nLegalWhiteToPlay;
 	uint64_t nLegal;
@@ -167,7 +168,7 @@ int TBKey(Board* b);
 
 void completeTBPattern(TBPattern* res);
 
-void printMaterialPattern(char* res, char materialKey[2][5]);
+void printMaterialPattern(char* res, char materialKey[2][5], char sumOfRanks);
 
 int enumerateTBPatterns(TBPattern* res, int cardinality);
 
@@ -175,7 +176,7 @@ void initCombinatorials();
 
 int createCombinatorials(int k,int n, int offset, uint32_t base, uint32_t tail, uint32_t depth, int level);
 
-int materialKeyIndex(const char materialKey[2][5]);
+uint64_t materialKeyIndex(const char materialKey[2][5], char sumOfRanks);
 
 void reverseMaterialKeyIndex(int key, TBPattern* pattern);
 
@@ -209,7 +210,7 @@ void safeIndexToBoardPawnful(uint64_t index, Board* b, TBPattern* pattern); //in
 
 void safeIndexToBoardPawnless(uint64_t index, Board* b, TBPattern* pattern); //index is guaranteed legal already
 
-void materialKeyIndexInverse(char* res, int index);
+void materialKeyIndexInverse(char* res, uint64_t index);
 
 void countLegalPositions(TBPattern* pattern);
 

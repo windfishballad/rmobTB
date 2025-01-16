@@ -92,20 +92,25 @@ void initPatterns()
 					{
 						memcpy(&materialPattern[0],whiteMaterialPatterns[k], 5*sizeof(char));
 						memcpy(&materialPattern[1],blackMaterialPatterns[j], 5*sizeof(char));
-						int key = materialKeyIndex(materialPattern);
-						memcpy(&(TBPatterns[key].materialKey[0]), &materialPattern[0], 10*sizeof(char));
-						completeTBPattern(&TBPatterns[key]);
-						if(TBPatterns[key].pawnful)
+						char nPawns = whiteMaterialPatterns[k][0] + blackMaterialPatterns[j][0];
+						for(char l= 0; l < 5 * nPawns + 1;  l++)
 						{
-							totalPawnful[nPieces]+=1;
-							pawnfuls[nPieces] = (TBPattern**) realloc(pawnfuls[nPieces], (totalPawnful[nPieces]) * sizeof(TBPattern*));
-							*(pawnfuls[nPieces]+totalPawnful[nPieces]-1) = &(TBPatterns[key]);
-						}
-						else
-						{
-							totalPawnless[nPieces]+=1;
-							pawnless[nPieces] = (TBPattern**) realloc(pawnless[nPieces], (totalPawnless[nPieces]) * sizeof(TBPattern*));
-							*(pawnless[nPieces]+totalPawnless[nPieces]-1) = &(TBPatterns[key]);
+							int key = materialKeyIndex(materialPattern, l - nPawns ? 0 : 1);
+							memcpy(&(TBPatterns[key].materialKey[0]), &materialPattern[0], 10*sizeof(char));
+							TBPatterns[key].sumOfRanks = l - nPawns ? 0 : 1;
+							completeTBPattern(&TBPatterns[key]);
+							if(TBPatterns[key].pawnful)
+							{
+								totalPawnful[nPieces]+=1;
+								pawnfuls[nPieces] = (TBPattern**) realloc(pawnfuls[nPieces], (totalPawnful[nPieces]) * sizeof(TBPattern*));
+								*(pawnfuls[nPieces]+totalPawnful[nPieces]-1) = &(TBPatterns[key]);
+							}
+							else
+							{
+								totalPawnless[nPieces]+=1;
+								pawnless[nPieces] = (TBPattern**) realloc(pawnless[nPieces], (totalPawnless[nPieces]) * sizeof(TBPattern*));
+								*(pawnless[nPieces]+totalPawnless[nPieces]-1) = &(TBPatterns[key]);
+							}
 						}
 					}
 				}
@@ -241,6 +246,7 @@ void materialPattern(TBPattern* res , Board* b)
 	res->pawnful = (popcnt(b->pieces[1][0] | b->pieces[1][1]));
 	res->cardinality = popcnt(b->allPieces[0] | b->allPieces[1]);
 	res->blackCardinality = popcnt(b->allPieces[1]);
+	res->sumOfRanks = -1;
 	res->symmetric = 1;
 	for(int i=0; i<2; i++)
 	{
@@ -249,7 +255,13 @@ void materialPattern(TBPattern* res , Board* b)
 			res->materialKey[i][j] = (char) popcnt(b->pieces[j+1][i]);
 		}
 	}
-	printMaterialPattern(res->pattern, res->materialKey);
+	if(res->pawnful)
+		for(int i=0; i<2; i++)
+			for(int k=0;k<6;k++)
+				res->sumOfRanks += (char) popcnt(b->pieces[1][i] & RANK_BB[k+1]);
+
+
+	printMaterialPattern(res->pattern, res->materialKey, res->sumOfRanks);
 	for(int i=0; i<5; i++)
 	{
 		if(res->materialKey[0][i] != res->materialKey[1][i])
@@ -263,6 +275,7 @@ void materialPattern(TBPattern* res , Board* b)
 int TBKey(Board* b)
 {
 	char materialKey[2][5];
+	char sumOfRanks = -1;
 	for(int i=0; i<2; i++)
 	{
 		for(int j=4; j>=0;j--)
@@ -270,11 +283,16 @@ int TBKey(Board* b)
 			materialKey[i][j] = (char) popcnt(b->pieces[j+1][i]);
 		}
 	}
-	return materialKeyIndex(materialKey);
+	if(materialKey[0][0] + materialKey[1][0])
+		for(int i=0; i<2; i++)
+			for(int k=0;k<6;k++)
+				sumOfRanks += (char) popcnt(b->pieces[1][i] & RANK_BB[k+1]);
+
+	return materialKeyIndex(materialKey, sumOfRanks);
 }
 
 
-void printMaterialPattern(char* res, char materialKey[2][5])
+void printMaterialPattern(char* res, char materialKey[2][5], char sumOfRanks)
 {
 	char* ptr = res;
 	*(ptr++)=mapping[0];
@@ -288,12 +306,24 @@ void printMaterialPattern(char* res, char materialKey[2][5])
 			for(int j=0; j< materialKey[1][i]; j++)
 				*(ptr++) = mapping[i+1];
 
+	if(sumOfRanks >= 0)
+	{
+		*(ptr++) = '_';
+		if(sumOfRanks > 10)
+		{
+			*(ptr++) = (sumOfRanks / 10) + '0';
+			*(ptr++) = (sumOfRanks % 10) + '0';
+		}
+		else
+			*(ptr++) =  sumOfRanks + '0';
+	}
+
 	*(ptr++)='\0';
 }
 
-int materialKeyIndex(const char materialKey[2][5])
+uint64_t materialKeyIndex(const char materialKey[2][5], char sumOfRanks)
 {
-	int res=0;
+	uint64_t res=0;
 	int n=0;
 	for(int i=4; i>= 0; i--)
 		for(int j=0; j< materialKey[0][i]; j++)
@@ -304,10 +334,13 @@ int materialKeyIndex(const char materialKey[2][5])
 			for(int j=0; j< materialKey[1][i]; j++)
 				res |= (i+1) << (3*(n++));
 
+
+	res |= (sumOfRanks + 1) << (3*(++n));
+
 	return res;
 }
 
-void materialKeyIndexInverse(char* res, int index)
+void materialKeyIndexInverse(char* res, uint64_t index)
 {
 	char* ptr = res;
 	(*ptr++) = 'K';
@@ -321,6 +354,23 @@ void materialKeyIndexInverse(char* res, int index)
 		else
 			(*ptr++) = mapping[(index & 7)];
 		index >>= 3;
+	}
+	if(index)
+	{
+		index >>= 3;
+		*(ptr++)='_';
+		if(index >= 0)
+		{
+			*(ptr++) = '_';
+			if(index > 10)
+			{
+				*(ptr++) = (index / 10) + '0';
+				*(ptr++) = (index % 10) + '0';
+			}
+			else
+				*(ptr++) =  index + '0';
+		}
+
 	}
 	(*ptr)='\0';
 }
@@ -337,7 +387,7 @@ void completeTBPattern(TBPattern* res)
 		if(res->materialKey[0][j] != res->materialKey[1][j])
 			res->symmetric=0;
 	}
-	printMaterialPattern(res->pattern, res->materialKey);
+	printMaterialPattern(res->pattern, res->materialKey, res->sumOfRanks);
 	res->nLegal=0;
 	res->nLegalWhiteToPlay=0;
 	res->nIndex = fileSize(res);
