@@ -19,7 +19,8 @@
 
 #define pext(b, m) _pext_u64(b, m)
 #define pdep(b, m)  _pdep_u64(b, m);
-#define ctz(b) __builtin_ctzll(b)
+#define ctz(b) __builtin_ctzll(b);
+#define clz(b) __builtin_clzll(b);
 #define popcnt(b) __builtin_popcountll(b)
 
 
@@ -33,6 +34,11 @@ inline int pop_lsb(uint64_t* b)
 	int res = ctz(*b);
 	*b &= *b - 1;
 	return res;
+}
+
+inline int nBits(uint64_t size) //number of bits needed to encode a number up to size
+{
+	return 64 - clz(size);
 }
 
 inline int min(int a, int b)

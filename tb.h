@@ -36,6 +36,14 @@ extern uint32_t combinatorialCoefficients[5][65];
 
 extern int totalPawnful[5], totalPawnless[5];
 
+extern uint32_t* pawnPatterns[4][3][21]; //pawnPatterns per number of pawns, number of pawns for Black, sum of ranks
+extern uint32_t pawnPatternSizes[4][3][21];
+extern uint64_t* pawnPatternInverse[4][3][21];
+
+extern uint32_t* kingPatterns[2][5]; //for pawnless/pawnful; lead piece
+extern uint32_t* kingPatternsInverse[2][5];
+extern uint32_t kingPatternsSize[2][5];
+
 extern int nThreads;
 
 typedef struct rMobScore
@@ -121,11 +129,7 @@ int power(int k, int n);
 
 
 
-typedef struct SlowIndexStructure {
-	uint64_t nSlowIndex;
-	uint64_t nKingOnRim;
-	uint64_t nKingInMiddle;
-} SlowIndexStructure;
+
 
 typedef struct TBPattern {
 	char materialKey[2][5];
@@ -134,14 +138,16 @@ typedef struct TBPattern {
 	char symmetric;
 	char cardinality;
 	char blackCardinality;
-	char pattern[11];
+	char pattern[12];
+	char sideToPlay;
+	char leadPiece;
+	char pawnPatternIndex;
 	uint64_t nIndex;
-	uint64_t nLegalWhiteToPlay;
+	uint64_t nSlowIndex;
 	uint64_t nLegal;
-	SlowIndexStructure nSlow;
 } TBPattern;
 
-extern TBPattern TBPatterns[32768];
+extern TBPattern* TBPatterns[2097512];
 
 extern TBPattern** pawnfuls[5];
 extern TBPattern** pawnless[5];
@@ -168,7 +174,7 @@ int TBKey(Board* b);
 
 void completeTBPattern(TBPattern* res);
 
-void printMaterialPattern(char* res, char materialKey[2][5], char sumOfRanks);
+void printMaterialPattern(char* res, char materialKey[2][5], char sumOfRanks, char sideToPlay);
 
 int enumerateTBPatterns(TBPattern* res, int cardinality);
 
@@ -176,9 +182,7 @@ void initCombinatorials();
 
 int createCombinatorials(int k,int n, int offset, uint32_t base, uint32_t tail, uint32_t depth, int level);
 
-uint64_t materialKeyIndex(const char materialKey[2][5], char sumOfRanks);
-
-void reverseMaterialKeyIndex(int key, TBPattern* pattern);
+int materialKeyIndex(const char materialKey[2][5], char sumOfRanks, char sideToPlay);
 
 void strToMaterialKey(char* str, char materialKey[2][5]);
 
@@ -210,7 +214,7 @@ void safeIndexToBoardPawnful(uint64_t index, Board* b, TBPattern* pattern); //in
 
 void safeIndexToBoardPawnless(uint64_t index, Board* b, TBPattern* pattern); //index is guaranteed legal already
 
-void materialKeyIndexInverse(char* res, uint64_t index);
+void materialKeyIndexInverse(char* res, int index);
 
 void countLegalPositions(TBPattern* pattern);
 
@@ -219,7 +223,6 @@ struct threadCountLegalPositionsArguments{
 	uint64_t nPositions;
 	TBPattern* pattern;
 	uint64_t nLegal;
-	uint64_t nLegalWhiteToPlay;
 };
 
 void* threadCountLegalPositionsPawnless(void* arg);
@@ -232,6 +235,7 @@ void* threadPrintLegalPositionsPawnful(void* arg);
 
 void fillKingPatterns();
 
+void fillPawnPatterns();
 
 
 #endif /* TB_H_ */

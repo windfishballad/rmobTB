@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
 	initInverseMapping();
 	initCombinatorials();
 	initPatterns();
-	fillKingPatterns();
+	//fillKingPatterns();
 
 	uciloop();
 

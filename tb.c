@@ -43,8 +43,13 @@ uint64_t SHALLOW_UPRIGHT_TRIANGLE, SHALLOW_DOWNLEFT_TRIANGLE, SHALLOW_DOWNRIGHT_
 
 uint64_t PAWN_REGION;
 
-int kingPatterns[462];
-int inverseKingPatterns[4096];
+uint32_t* pawnPatterns[4][3][21]; //pawnPatterns per number of pawns, number of pawns for Black, sum of ranks
+uint32_t pawnPatternSizes[4][3][21];
+uint64_t* pawnPatternInverse[4][3][21];
+
+uint32_t* kingPatterns[2][5]; //for pawnless/pawnful; lead piece
+uint32_t* kingPatternsInverse[2][5];
+uint32_t kingPatternsSize[2][5];
 
 int nThreads=30;
 
@@ -57,7 +62,7 @@ uint32_t* genericCombinatorials[5][65];
 uint32_t* genericCombinatorialsInverse[5][65];
 uint32_t combinatorialCoefficients[5][65];
 
-TBPattern TBPatterns[32768];
+TBPattern* TBPatterns[2097512];
 
 TBPattern** pawnfuls[5];
 TBPattern** pawnless[5];
@@ -93,23 +98,35 @@ void initPatterns()
 						memcpy(&materialPattern[0],whiteMaterialPatterns[k], 5*sizeof(char));
 						memcpy(&materialPattern[1],blackMaterialPatterns[j], 5*sizeof(char));
 						char nPawns = whiteMaterialPatterns[k][0] + blackMaterialPatterns[j][0];
-						for(char l= 0; l < 5 * nPawns + 1;  l++)
+						for(char l= 5*nPawns; l >=0;  l--)
 						{
-							int key = materialKeyIndex(materialPattern, l - nPawns ? 0 : 1);
-							memcpy(&(TBPatterns[key].materialKey[0]), &materialPattern[0], 10*sizeof(char));
-							TBPatterns[key].sumOfRanks = l - nPawns ? 0 : 1;
-							completeTBPattern(&TBPatterns[key]);
-							if(TBPatterns[key].pawnful)
+							for(char us =0; us < 2; us++)
 							{
-								totalPawnful[nPieces]+=1;
-								pawnfuls[nPieces] = (TBPattern**) realloc(pawnfuls[nPieces], (totalPawnful[nPieces]) * sizeof(TBPattern*));
-								*(pawnfuls[nPieces]+totalPawnful[nPieces]-1) = &(TBPatterns[key]);
-							}
-							else
-							{
-								totalPawnless[nPieces]+=1;
-								pawnless[nPieces] = (TBPattern**) realloc(pawnless[nPieces], (totalPawnless[nPieces]) * sizeof(TBPattern*));
-								*(pawnless[nPieces]+totalPawnless[nPieces]-1) = &(TBPatterns[key]);
+								int key = materialKeyIndex(materialPattern, l - (nPawns ? 0 : 1), us);
+								TBPattern pattern;
+								memcpy(&(pattern.materialKey[0]), &materialPattern[0], 10*sizeof(char));
+								pattern.sumOfRanks = l - (nPawns ? 0 : 1);
+								pattern.sideToPlay = us;
+								completeTBPattern(&pattern);
+								printf("%d ; %d ; %d \n", pattern.symmetric, pattern.sideToPlay, key);
+								if((!pattern.symmetric) || (!pattern.sideToPlay))
+								{
+									printf("In here\n");
+									TBPatterns[key] = (TBPattern*) malloc(sizeof(TBPattern));
+									memcpy(TBPatterns[key], &pattern, sizeof(TBPattern));
+									if(TBPatterns[key]->pawnful)
+									{
+										totalPawnful[nPieces]+=1;
+										pawnfuls[nPieces] = (TBPattern**) realloc(pawnfuls[nPieces], (totalPawnful[nPieces]) * sizeof(TBPattern*));
+										*(pawnfuls[nPieces]+totalPawnful[nPieces]-1) = TBPatterns[key];
+									}
+									else
+									{
+										totalPawnless[nPieces]+=1;
+										pawnless[nPieces] = (TBPattern**) realloc(pawnless[nPieces], (totalPawnless[nPieces]) * sizeof(TBPattern*));
+										*(pawnless[nPieces]+totalPawnless[nPieces]-1) = TBPatterns[key];
+									}
+								}
 							}
 						}
 					}
@@ -248,6 +265,8 @@ void materialPattern(TBPattern* res , Board* b)
 	res->blackCardinality = popcnt(b->allPieces[1]);
 	res->sumOfRanks = -1;
 	res->symmetric = 1;
+	res->sideToPlay = b->us;
+
 	for(int i=0; i<2; i++)
 	{
 		for(int j=4; j>=0;j--)
@@ -261,7 +280,7 @@ void materialPattern(TBPattern* res , Board* b)
 				res->sumOfRanks += (char) popcnt(b->pieces[1][i] & RANK_BB[k+1]);
 
 
-	printMaterialPattern(res->pattern, res->materialKey, res->sumOfRanks);
+	printMaterialPattern(res->pattern, res->materialKey, res->sumOfRanks, res->sideToPlay);
 	for(int i=0; i<5; i++)
 	{
 		if(res->materialKey[0][i] != res->materialKey[1][i])
@@ -288,11 +307,11 @@ int TBKey(Board* b)
 			for(int k=0;k<6;k++)
 				sumOfRanks += (char) popcnt(b->pieces[1][i] & RANK_BB[k+1]);
 
-	return materialKeyIndex(materialKey, sumOfRanks);
+	return materialKeyIndex(materialKey, sumOfRanks, b->us);
 }
 
 
-void printMaterialPattern(char* res, char materialKey[2][5], char sumOfRanks)
+void printMaterialPattern(char* res, char materialKey[2][5], char sumOfRanks, char sideToPlay)
 {
 	char* ptr = res;
 	*(ptr++)=mapping[0];
@@ -309,7 +328,7 @@ void printMaterialPattern(char* res, char materialKey[2][5], char sumOfRanks)
 	if(sumOfRanks >= 0)
 	{
 		*(ptr++) = '_';
-		if(sumOfRanks > 10)
+		if(sumOfRanks >= 10)
 		{
 			*(ptr++) = (sumOfRanks / 10) + '0';
 			*(ptr++) = (sumOfRanks % 10) + '0';
@@ -318,31 +337,38 @@ void printMaterialPattern(char* res, char materialKey[2][5], char sumOfRanks)
 			*(ptr++) =  sumOfRanks + '0';
 	}
 
+	*(ptr++) = sideToPlay ? 'b' : 'w';
 	*(ptr++)='\0';
 }
 
-uint64_t materialKeyIndex(const char materialKey[2][5], char sumOfRanks)
+int materialKeyIndex(const char materialKey[2][5], char sumOfRanks, char sideToPlay)
 {
-	uint64_t res=0;
+	int res=0;
 	int n=0;
+	res |= (sumOfRanks + 1);
+	res |= sideToPlay << 5;
 	for(int i=4; i>= 0; i--)
 		for(int j=0; j< materialKey[0][i]; j++)
-			res |= (i+1) << (3*(n++));
-	res |= 6 << (3*(n++));
+			res |= (i+1) << (6+3*(n++));
+	res |= 6 << (6 + 3*(n++));
 
 	for(int i=4; i>= 0; i--)
 			for(int j=0; j< materialKey[1][i]; j++)
-				res |= (i+1) << (3*(n++));
-
-
-	res |= (sumOfRanks + 1) << (3*(++n));
+				res |= (i+1) << (6+3*(n++));
 
 	return res;
 }
 
-void materialKeyIndexInverse(char* res, uint64_t index)
+void materialKeyIndexInverse(char* res, int index)
 {
 	char* ptr = res;
+
+	int sumOfRanks = index & 31;
+	index >>=5;
+
+	int sideToPlay = index&1;
+	index >>=1;
+
 	(*ptr++) = 'K';
 	while(index & 7)
 	{
@@ -355,23 +381,19 @@ void materialKeyIndexInverse(char* res, uint64_t index)
 			(*ptr++) = mapping[(index & 7)];
 		index >>= 3;
 	}
-	if(index)
+	if(sumOfRanks)
 	{
-		index >>= 3;
-		*(ptr++)='_';
-		if(index >= 0)
+		*(ptr++) = '_';
+		if(sumOfRanks >= 10)
 		{
-			*(ptr++) = '_';
-			if(index > 10)
-			{
-				*(ptr++) = (index / 10) + '0';
-				*(ptr++) = (index % 10) + '0';
-			}
-			else
-				*(ptr++) =  index + '0';
+			*(ptr++) = (index / 10) + '0';
+			*(ptr++) = (index % 10) + '0';
 		}
+		else
+			*(ptr++) =  index + '0';
 
 	}
+	*(ptr++) = sideToPlay ? 'b' : 'w';
 	(*ptr)='\0';
 }
 
@@ -387,9 +409,9 @@ void completeTBPattern(TBPattern* res)
 		if(res->materialKey[0][j] != res->materialKey[1][j])
 			res->symmetric=0;
 	}
-	printMaterialPattern(res->pattern, res->materialKey, res->sumOfRanks);
+
+	printMaterialPattern(res->pattern, res->materialKey, res->sumOfRanks, res->sideToPlay);
 	res->nLegal=0;
-	res->nLegalWhiteToPlay=0;
 	res->nIndex = fileSize(res);
 	fillSlowIndexStructure(res);
 }
@@ -414,6 +436,7 @@ int enumerateTBPatterns(TBPattern* patterns, int cardinality)
 				{
 					memcpy(&(patterns[total].materialKey[0]), whiteMaterialPatterns[k], 5*sizeof(char));
 					memcpy(&(patterns[total].materialKey[1]), blackMaterialPatterns[j], 5*sizeof(char));
+					patterns[total].sumOfRanks = 0;
 					completeTBPattern(patterns + total);
 					total++;
 				}
@@ -469,7 +492,7 @@ uint64_t boardToIndexPawnlessGeneric(Board* board, TBPattern* pattern, int (*sym
 	uint64_t whiteKingSquare = symmetry(squareBBToSquare(board->pieces[0][0]));
 	uint64_t blackKingSquare = symmetry(squareBBToSquare(board->pieces[0][1]));
 
-	res |= (inverseKingPatterns[whiteKingSquare + (blackKingSquare << 6)]) << loc;
+	//res |= (inverseKingPatterns[whiteKingSquare + (blackKingSquare << 6)]) << loc;
 
 	for(int i=0; i<2; i++)
 		for(int j=1;j<5;j++)
@@ -680,6 +703,7 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 			return boardToIndexGeneric(board, pattern, squareFlipVertical);
 		}
 	}
+
 	if(board->pieces[0][0] & THIRD_RAY)
 	{
 		if(board->pieces[0][1] & SHALLOW_UPRIGHT_TRIANGLE)
@@ -777,7 +801,9 @@ int indexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 	if((current&511) > 461)
 		return 0;
 
-	int kingSquares = kingPatterns[current&511];
+	//int kingSquares = kingPatterns[current&511];
+	int kingSquares = 0;
+
 	current >>= 9;
 
 	board->pieces[0][0] = squareToSquareBB(kingSquares&63);
@@ -1080,7 +1106,9 @@ void safeIndexToBoardPawnless(uint64_t index, Board* board, TBPattern* pattern)
 		board->us = 0;
 
 
-	int kingSquares = kingPatterns[current&511];
+	//int kingSquares = kingPatterns[current&511];
+	int kingSquares = 0;
+
 	current >>= 9;
 
 	board->pieces[0][0] = squareToSquareBB(kingSquares&63);
@@ -1245,7 +1273,6 @@ void* threadCountLegalPositionsPawnless(void* arg)
 		if(indexToBoardPawnless(i, &board, data->pattern))
 		{
 			data->nLegal+=1;
-			data->nLegalWhiteToPlay += (board.us ? 0 : 1);
 		}
 	}
 
@@ -1261,7 +1288,6 @@ void* threadCountLegalPositionsPawnful(void* arg)
 		if(indexToBoardPawnful(i, &board, data->pattern))
 		{
 			data->nLegal+=1;
-			data->nLegalWhiteToPlay += (board.us ? 0 : 1);
 		}
 	}
 
@@ -1278,7 +1304,6 @@ void* threadPrintLegalPositionsPawnless(void* arg)
 		if(indexToBoardPawnless(i, &(p.board), data->pattern))
 		{
 			data->nLegal+=1;
-			data->nLegalWhiteToPlay += (p.board.us ? 0 : 1);
 			posToFen(&p, 1, response);
 			printf("%s\n", response);
 		}
@@ -1297,7 +1322,6 @@ void* threadPrintLegalPositionsPawnful(void* arg)
 		if(indexToBoardPawnful(i, &(p.board), data->pattern))
 		{
 			data->nLegal+=1;
-			data->nLegalWhiteToPlay += (p.board.us ? 0 : 1);
 			posToFen(&p, 1, response);
 			printf("%s\n", response);
 		}
@@ -1310,7 +1334,6 @@ void* threadPrintLegalPositionsPawnful(void* arg)
 void countLegalPositions(TBPattern* pattern)
 {
 	pattern->nLegal=0;
-	pattern->nLegalWhiteToPlay = 0;
 	pthread_t* threads = malloc(nThreads * sizeof(pthread_t));
 
 	uint64_t indexPerThread = pattern->nIndex/nThreads;
@@ -1322,7 +1345,6 @@ void countLegalPositions(TBPattern* pattern)
 		(data+i)->nPositions = indexPerThread + 1;
 		(data+i)->pattern = pattern;
 		(data+i)->nLegal=0;
-		(data+i)->nLegalWhiteToPlay=0;
 	}
 	for(uint64_t i=residual; i < (uint64_t) nThreads; i++)
 	{
@@ -1330,7 +1352,6 @@ void countLegalPositions(TBPattern* pattern)
 		(data+i)->nPositions = indexPerThread;
 		(data+i)->pattern = pattern;
 		(data+i)->nLegal=0;
-		(data+i)->nLegalWhiteToPlay=0;
 	}
 
 	for(int i=0;i<nThreads;i++)
@@ -1346,7 +1367,6 @@ void countLegalPositions(TBPattern* pattern)
 	for(int i=0; i<nThreads;i++)
 	{
 		pattern->nLegal += (data+i)->nLegal;
-		pattern->nLegalWhiteToPlay += (data+i)->nLegalWhiteToPlay;
 	}
 
 
@@ -1440,9 +1460,8 @@ void fillSlowIndexStructure(TBPattern* pattern)
 			res1*=2;
 		}
 
-		pattern->nSlow.nSlowIndex = res + res1;
-		pattern->nSlow.nKingOnRim = res;
-		pattern->nSlow.nKingInMiddle = res1;
+		pattern->nSlowIndex = res + res1;
+
 	}
 	else
 	{
@@ -1479,7 +1498,7 @@ void fillSlowIndexStructure(TBPattern* pattern)
 		if(!pattern->symmetric)
 			res*=2;
 
-		pattern->nSlow.nSlowIndex = res;
+		pattern->nSlowIndex = res;
 	}
 }
 
@@ -1510,6 +1529,7 @@ uint64_t boardToSlowIndexPawnfulGeneric(Board* b, TBPattern* pattern, int (*symm
 	return 0;
 }
 
+/*
 void fillKingPatterns()
 {
 	int count=0;
@@ -1544,7 +1564,5 @@ void fillKingPatterns()
 		}
 	}
 
-	printf("%d\n", count);
-
 }
-
+*/

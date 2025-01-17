@@ -238,7 +238,7 @@ void uciloop()
 			printf("%d\n", isBoardConsistent(&p.board));
 			fflush(stdout);
 		}
-		if(strStartsWith(str, "printTBPattern"))
+		if(strStartsWith(str, "printTBPattern1"))
 		{
 				ptr = strtok(str, " ");
 				ptr = strtok(NULL, " ");
@@ -251,11 +251,11 @@ void uciloop()
 					total += enumerateTBPatterns(&patterns[total], k);
 				for(int i=0;i<total;i++)
 				{
-					uint64_t size = patterns[i].nSlow.nSlowIndex;
+					uint64_t size = patterns[i].nSlowIndex;
 					uint64_t ramSize = patterns[i].nIndex;
 					totalSize += size;
 					totalRamSize +=  ramSize;
-					printMaterialPattern(response, patterns[i].materialKey, patterns[i].sumOfRanks);
+					printMaterialPattern(response, patterns[i].materialKey, patterns[i].sumOfRanks, patterns[i].sideToPlay);
 					printf("%s : %" PRIu64 "; %" PRIu64 "\n", response, ramSize / 1000000, size/1000000);
 					*response = '\0';
 				}
@@ -263,20 +263,56 @@ void uciloop()
 				fflush(stdout);
 
 		}
+		if(strStartsWith(str, "printTBPattern2"))
+		{
+				ptr = strtok(str, " ");
+				ptr = strtok(NULL, " ");
+				int n = atoi(ptr);
+				int total=0;
+				uint64_t totalSize=0;
+				uint64_t totalRamSize = 0;
+				for(int k=2; k<=n; k++)
+				{
+					total+=totalPawnless[k-2];
+					for(int j=0;j<totalPawnless[k-2];j++)
+					{
+						uint64_t size = (*(pawnless[k-2]+j))->nSlowIndex;
+						uint64_t ramSize = (*(pawnless[k-2]+j))->nIndex;
+						totalSize += size;
+						totalRamSize +=  ramSize;
+						printMaterialPattern(response, (*(pawnless[k-2]+j))->materialKey, (*(pawnless[k-2]+j))->sumOfRanks, (*(pawnless[k-2]+j))->sideToPlay);
+						printf("%s : %" PRIu64 "; %" PRIu64 "\n", response, ramSize / 1000000, size/1000000);
+						*response = '\0';
+					}
+					total+=totalPawnful[k-2];
+					for(int j=0;j<totalPawnful[k-2];j++)
+					{
+						uint64_t size = (*(pawnfuls[k-2]+j))->nSlowIndex;
+						uint64_t ramSize = (*(pawnfuls[k-2]+j))->nIndex;
+						totalSize += size;
+						totalRamSize +=  ramSize;
+						printMaterialPattern(response, (*(pawnfuls[k-2]+j))->materialKey, (*(pawnfuls[k-2]+j))->sumOfRanks, (*(pawnfuls[k-2]+j))->sideToPlay);
+						printf("%s : %" PRIu64 "; %" PRIu64 "\n", response, ramSize / 1000000, size/1000000);
+						*response = '\0';
+					}
+				}
+				printf("%d files, %" PRIu64 " ram size; %" PRIu64 " size\n", total, totalRamSize/1000000, totalSize/1000000);
+				fflush(stdout);
+		}
 		if(strStartsWith(str, "testIndex"))
 		{
 			graphicBoard(&p.board, response);
 			printf("%s\n", response);
 			int TBkey = TBKey(&p.board);
-			uint64_t index = boardToIndexPawnless(&p.board, &TBPatterns[TBkey], boardToIndexPawnlessGeneric);
+			uint64_t index = boardToIndexPawnless(&p.board, TBPatterns[TBkey], boardToIndexPawnlessGeneric);
 			materialKeyIndexInverse(response, TBkey);
 			printf("Pattern : %d is %s\n", TBkey, response);
-			printMaterialPattern(response, TBPatterns[TBkey].materialKey, TBPatterns[TBkey].sumOfRanks);
+			printMaterialPattern(response, TBPatterns[TBkey]->materialKey, TBPatterns[TBkey]->sumOfRanks, TBPatterns[TBkey]->sideToPlay);
 			printf("Pattern : %d is %s\n", TBkey, response);
 			printf("Index : %"  PRIu64 "\n\n", index);
 			printf("White king index : %" PRIu64 "\n\n", index&15);
 			Board newBoard;
-			indexToBoardPawnless(index, &newBoard, &TBPatterns[TBkey]);
+			indexToBoardPawnless(index, &newBoard, TBPatterns[TBkey]);
 			graphicBoard(&newBoard, response);
 			printf("%s\n", response);
 
@@ -306,13 +342,11 @@ void uciloop()
 					printf("Number of indices in RAM: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nIndex);
 					totalIndex += (*(pawnless[k-2]+j))->nIndex;
 					maxIndex = (*(pawnless[k-2]+j))->nIndex > maxIndex ? (*(pawnless[k-2]+j))->nIndex : maxIndex;
-					printf("Number of indices in file: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nSlow.nSlowIndex);
-					totalSlowIndex += (*(pawnless[k-2]+j))->nSlow.nSlowIndex;
-					maxSlowIndex = (*(pawnless[k-2]+j))->nSlow.nSlowIndex > maxSlowIndex ? (*(pawnless[k-2]+j))->nSlow.nSlowIndex : maxSlowIndex;
+					printf("Number of indices in file: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nSlowIndex);
+					totalSlowIndex += (*(pawnless[k-2]+j))->nSlowIndex;
+					maxSlowIndex = (*(pawnless[k-2]+j))->nSlowIndex > maxSlowIndex ? (*(pawnless[k-2]+j))->nSlowIndex : maxSlowIndex;
 					countLegalPositions(*(pawnless[k-2]+j));
 					printf("Number of legal positions: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nLegal);
-					printf("Number of legal positions with White to play: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nLegalWhiteToPlay);
-					printf("Number of legal positions with Black to play: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nLegal- (*(pawnless[k-2]+j))->nLegalWhiteToPlay);
 					totalLegal += (*(pawnless[k-2]+j))->nLegal;
 					maxLegal =  (*(pawnless[k-2]+j))->nLegal > maxLegal ? (*(pawnless[k-2]+j))->nLegal : maxLegal;
 					fflush(stdout);
@@ -324,13 +358,11 @@ void uciloop()
 					printf("Number of indices in RAM: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nIndex);
 					totalIndex += (*(pawnfuls[k-2]+j))->nIndex;
 					maxIndex = (*(pawnfuls[k-2]+j))->nIndex > maxIndex ? (*(pawnfuls[k-2]+j))->nIndex : maxIndex;
-					printf("Number of indices in file: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nSlow.nSlowIndex);
-					totalSlowIndex += (*(pawnfuls[k-2]+j))->nSlow.nSlowIndex;
-					maxSlowIndex = (*(pawnfuls[k-2]+j))->nSlow.nSlowIndex > maxSlowIndex ? (*(pawnfuls[k-2]+j))->nSlow.nSlowIndex : maxSlowIndex;
+					printf("Number of indices in file: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nSlowIndex);
+					totalSlowIndex += (*(pawnfuls[k-2]+j))->nSlowIndex;
+					maxSlowIndex = (*(pawnfuls[k-2]+j))->nSlowIndex > maxSlowIndex ? (*(pawnfuls[k-2]+j))->nSlowIndex : maxSlowIndex;
 					countLegalPositions(*(pawnfuls[k-2]+j));
 					printf("Number of legal positions: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nLegal);
-					printf("Number of legal positions with White to play: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nLegalWhiteToPlay);
-					printf("Number of legal positions with Black to play: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nLegal- (*(pawnfuls[k-2]+j))->nLegalWhiteToPlay);
 					totalLegal += (*(pawnfuls[k-2]+j))->nLegal;
 					maxLegal =  (*(pawnfuls[k-2]+j))->nLegal > maxLegal ? (*(pawnfuls[k-2]+j))->nLegal : maxLegal;
 					fflush(stdout);
