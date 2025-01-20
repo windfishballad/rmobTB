@@ -1179,7 +1179,6 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 			placedSoFar |= board->pieces[1][i];
 			nPiecesPlaced += toPlace;
 			nPiecesInPawnRegion += toPlace;
-			if(nPiecesPlaced ==file->cardinality)
 			index /= nChoices;
 		}
 	}
@@ -1214,7 +1213,6 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 					placedSoFar |= board->pieces[j+1][i];
 					nPiecesPlaced += toPlace;
 					if(nPiecesPlaced == file->cardinality)
-						goto finished;
 					index /= nChoices;
 				}
 			}
@@ -1223,9 +1221,6 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 
 
 
-
-
-finished:
 
 	board->epSquare = 0;
 	board->castlingRooks = 0;
@@ -1343,7 +1338,7 @@ void countLegalPositions(TBPattern* pattern)
 
 	for(int i=0;i<nThreads;i++)
 	{
-		pthread_create(threads+i, NULL, threadPrintLegalPositions, (void*) (data+i));
+		pthread_create(threads+i, NULL, threadCountLegalPositions, (void*) (data+i));
 	}
 
 	for(int i=0;i<nThreads;i++)
@@ -1403,7 +1398,7 @@ void countLegalPositions3(TBFile* file)
 
 	for(int i=0;i<nThreads;i++)
 	{
-		pthread_create(threads+i, NULL, threadPrintLegalPositions2, (void*) (data+i));
+		pthread_create(threads+i, NULL, threadCountLegalPositions2, (void*) (data+i));
 	}
 
 	for(int i=0;i<nThreads;i++)
