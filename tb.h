@@ -27,29 +27,31 @@ extern const char mapping[6];
 
 extern int inverseMapping[256];
 
-extern uint32_t combinatorialMappings2[2048], combinatorialMapping3[65536], combinatorialMappings4[1048576];
-extern uint32_t inverseCombinatorialMappings2[4096], inverseCombinatorialMappings3[262144], inverseCombinatorialMappings4[16777216];
+extern uint32_t *combinatorialMappings2, *combinatorialMapping3, *combinatorialMappings4;
+extern uint32_t *inverseCombinatorialMappings2, *inverseCombinatorialMappings3, *inverseCombinatorialMappings4;
 
 extern uint32_t* genericCombinatorials[5][65];
 extern uint32_t* genericCombinatorialsInverse[5][65];
 extern uint32_t combinatorialCoefficients[5][65];
 
-extern int totalPawnful[5], totalPawnless[5];
+extern int totalPawnful[5], totalPawnless[5], totalPawnfulFiles[5], totalPawnlessFiles[5];
 
 extern uint32_t* pawnPatterns[4][3][21]; //pawnPatterns per number of pawns, number of pawns for Black, sum of ranks
-extern uint32_t pawnPatternSizes[4][3][21];
-extern uint64_t* pawnPatternInverse[4][3][21];
+extern uint32_t pawnPatternsSize[4][3][21];
+extern uint32_t* pawnPatternsInverse[4][3][21];
+extern uint8_t pawnPatternsBits[4][3][21];
 
-extern uint32_t* kingPatterns[2][5]; //for pawnless/pawnful; lead piece
-extern uint32_t* kingPatternsInverse[2][5];
-extern uint32_t kingPatternsSize[2][5];
+extern uint32_t* kingPatterns[2][5][2]; //for pawnless/pawnful; lead piece; side to play
+extern uint32_t* kingPatternsInverse[2][5][2];
+extern uint32_t kingPatternsSize[2][5][5]; //total and cumulative per occupation of the pawn region
+extern uint8_t kingPatternsBits[2][5]; //number of bits needed per king pattern for fast indices
 
 extern int nThreads;
 
 typedef struct rMobScore
 {
 	uint16_t dto;
-	char rMob;
+	int8_t rMob;
 } rMobScore;
 
 inline int greaterOrEqual(rMobScore score1, rMobScore score2) //score1 >= score2
@@ -66,7 +68,7 @@ inline int greaterOrEqual(rMobScore score1, rMobScore score2) //score1 >= score2
 
 typedef struct TBEntry { //struct for a TBEntry in RAM. One entry for 8 nodes for efficiency due to padding.
 	uint64_t data[8];
-	uint8_t data2[8];
+	int8_t data2[8];
 	//24 bits for rmob results (3*8) at g1.0 accrual, -g1.0 accrual, natural accrual; 36 bits (3*12) for dto at g1.0 accrual, -g1.0 accrual, natural accrual. 3 bits for already set, 1 bit for legal, 8 bits for number of legal moves.
 } TBEntry;
 
@@ -124,27 +126,66 @@ inline void setNmoves(int index, uint8_t nMoves, TBEntry* entry)
 	entry->data2[index] = nMoves;
 }
 
-int combinatorial(int k, int n);
-int power(int k, int n);
+uint32_t combinatorial(int k, int n);
+uint32_t power(int k, int n);
 
+typedef struct TBStats
+{
+	int8_t* rMobScores;
+	uint64_t positionsPerScore;
+	rMobScore* fullScores;
+	uint64_t* positionsPerFullScore;
+	char** sampleFenPerScore;
+} TBStats;
 
+typedef struct TBFile{
+	uint8_t materialKey[2][5];
+	uint8_t pawnful;
+	uint8_t symmetric;
+	char pattern[8];
+	uint8_t cardinality;
+	uint8_t blackCardinality;
+	uint8_t leadPiece[2];
+	uint64_t nSlowIndex[2][4]; //0, 1, 2 or 3 pieces placed in the pawn region
+	uint64_t size[2];
+	uint64_t nFastIndex;
+	uint64_t nLegal[2];
+	uint32_t* kingPatternIndex[2];
+	uint32_t* inverseKingPatternIndex[2];
+	uint64_t kingPatternSize[2][4];
+	TBStats stats[2];
+	int* patternKeys;
+	uint8_t nPatterns;
+} TBFile;
 
+extern TBFile* TBFiles[32768];
 
+extern TBFile** pawnfulFiles[5];
+extern TBFile** pawnlessFiles[5];
 
 typedef struct TBPattern {
-	char materialKey[2][5];
-	char pawnful;
-	char sumOfRanks;
-	char symmetric;
-	char cardinality;
-	char blackCardinality;
+	uint8_t materialKey[2][5];
+	uint8_t pawnful;
+	int8_t sumOfRanks;
+	uint8_t symmetric;
+	uint8_t cardinality;
+	uint8_t blackCardinality;
 	char pattern[12];
-	char sideToPlay;
-	char leadPiece;
-	char pawnPatternIndex;
+	uint8_t sideToPlay;
+	uint8_t leadPiece;
 	uint64_t nIndex;
-	uint64_t nSlowIndex;
 	uint64_t nLegal;
+	uint32_t* kingPatternIndex;
+	uint32_t* inverseKingPatternIndex;
+	uint32_t* pawnPatternIndex;
+	uint32_t* inversePawnPatternIndex;
+	uint8_t kingPatternBits;
+	uint8_t pawnPatternBits;
+	uint64_t kingPatternMask;
+	uint64_t pawnPatternMask;
+	uint32_t kingPatternSize;
+	uint32_t pawnPatternSize;
+	int fileKey;
 } TBPattern;
 
 extern TBPattern* TBPatterns[2097512];
@@ -152,7 +193,7 @@ extern TBPattern* TBPatterns[2097512];
 extern TBPattern** pawnfuls[5];
 extern TBPattern** pawnless[5];
 
-inline int strongerOrEqual(char materialKeyWhite[5], char materialKeyBlack[5]) {
+inline int strongerOrEqual(uint8_t materialKeyWhite[5], uint8_t materialKeyBlack[5]) {
 	for(int i=4;i>0; i--)
 	{
 		if(materialKeyBlack[i] > materialKeyWhite[i])
@@ -172,23 +213,35 @@ void materialPattern(TBPattern* res, Board* b);
 
 int TBKey(Board* b);
 
+int FileKey(Board* b);
+
+void initRegions();
+
 void completeTBPattern(TBPattern* res);
 
-void printMaterialPattern(char* res, char materialKey[2][5], char sumOfRanks, char sideToPlay);
+void completeTBFile(TBFile* res);
+
+void printMaterialPattern(char* res, uint8_t materialKey[2][5], int8_t sumOfRanks, uint8_t sideToPlay);
+
+void printMaterialPattern2(char* res, uint8_t materialKey[2][5]);
 
 int enumerateTBPatterns(TBPattern* res, int cardinality);
 
 void initCombinatorials();
 
-int createCombinatorials(int k,int n, int offset, uint32_t base, uint32_t tail, uint32_t depth, int level);
+void initCombinatorialsProbeOnly(int inverseOnly);
 
-int materialKeyIndex(const char materialKey[2][5], char sumOfRanks, char sideToPlay);
+int createCombinatorials(int k,int n, int offset, uint32_t base, uint32_t tail, uint32_t depth, int level, int inverseOnly);
 
-void strToMaterialKey(char* str, char materialKey[2][5]);
+int materialKeyIndex(const uint8_t materialKey[2][5], int8_t sumOfRanks, uint8_t sideToPlay);
+
+int materialKeyIndex2(const uint8_t materialKey[2][5]);
+
+void strToMaterialKey(char* str, uint8_t materialKey[2][5]);
 
 uint64_t fileSize(TBPattern* pattern);
 
-void fillSlowIndexStructure(TBPattern* pattern);
+void fillSlowIndexStructure(TBFile* file);
 
 void initPatterns();
 
@@ -198,25 +251,17 @@ uint64_t boardToIndexPawnful(Board* b, TBPattern* pattern, uint64_t (*boardToInd
 
 uint64_t boardToIndexPawnless(Board* b, TBPattern* pattern, uint64_t (*boardToIndexGeneric) (Board*, TBPattern*, int (*)(int)));
 
-uint64_t boardToSlowIndexPawnfulGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int));
+int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe);
 
-uint64_t boardToSlowIndexPawnlessGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int));
-
-uint64_t boardToIndexPawnfulGeneric(Board* b, TBPattern* pattern,  int (*symmetry)(int));
-
-uint64_t boardToIndexPawnlessGeneric(Board* b, TBPattern* pattern, int (*symmetry)(int));
-
-int indexToBoardPawnful(uint64_t index, Board* b, TBPattern* pattern); //return 1 if pos is legal
-
-int indexToBoardPawnless(uint64_t index, Board* b, TBPattern* pattern); //return 1 if pos is legal
-
-void safeIndexToBoardPawnful(uint64_t index, Board* b, TBPattern* pattern); //index is guaranteed legal already
-
-void safeIndexToBoardPawnless(uint64_t index, Board* b, TBPattern* pattern); //index is guaranteed legal already
+int slowIndexToBoard(uint64_t index, Board* board, TBFile* file);
 
 void materialKeyIndexInverse(char* res, int index);
 
 void countLegalPositions(TBPattern* pattern);
+
+void countLegalPositions2(TBFile* file);
+
+void countLegalPositions3(TBFile* file);
 
 struct threadCountLegalPositionsArguments{
 	uint64_t startIndex;
@@ -225,17 +270,27 @@ struct threadCountLegalPositionsArguments{
 	uint64_t nLegal;
 };
 
-void* threadCountLegalPositionsPawnless(void* arg);
+struct threadCountLegalPositions2Arguments{
+	uint64_t startIndex;
+	uint64_t nPositions;
+	TBFile* file;
+	uint64_t nLegal[2];
+};
 
-void* threadCountLegalPositionsPawnful(void* arg);
+void* threadCountLegalPositions(void* arg);
 
-void* threadPrintLegalPositionsPawnless(void* arg);
+void* threadCountLegalPositions2(void* arg);
 
-void* threadPrintLegalPositionsPawnful(void* arg);
+void* threadPrintLegalPositions(void* arg);
+
+void* threadPrintLegalPositions2(void* arg);
 
 void fillKingPatterns();
 
+void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSquares, uint64_t leadPieceSquares, uint32_t* tempKingPatterns[][5][2], uint32_t* tempKingPatternsInverse[][5][2], uint32_t otherKingPatternsSize[][5][5]);
+
 void fillPawnPatterns();
+
 
 
 #endif /* TB_H_ */

@@ -1058,3 +1058,47 @@ void inverseColors(Board* b, Board* newBoard)
 	newBoard->checkers = bbFlipVertically(b->checkers);
 	newBoard->castlingRooks = bbFlipVertically(b->castlingRooks);
 }
+
+int checkLegal(Board* board)
+{
+
+	//Check legality of position
+
+	//Side not to move is not in check
+	if(checkers(board, 1 - board->us))
+			return 0;
+
+	return 1;
+
+}
+
+int checkExtra(Board* board)
+{
+	uint64_t occupation = board->allPieces[0] | board->allPieces[1];
+
+	//Check physicality of the position
+
+	board->checkers = checkers(board, board->us);
+
+	//No more than two checkers and no more than one checker per movement type
+
+
+	uint64_t checkers = board->checkers;
+	int kingSquare = squareBBToSquare(board->pieces[0][board->us]);
+
+
+
+	if(popcnt(checkers) > 2)
+		return 0;
+
+	if(popcnt(checkers&knightAttacks[kingSquare]) > 1)
+		return 0;
+
+	if(popcnt(checkers&rookAttacks[kingSquare][pext(occupation, rookMasks[kingSquare])]) > 1)
+		return 0;
+
+	if(popcnt(checkers&bishopAttacks[kingSquare][pext(occupation, bishopMasks[kingSquare])]) > 1)
+		return 0;
+
+	return 1;
+}

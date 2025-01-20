@@ -11,7 +11,7 @@
 
 #include "types.h"
 
-int sumsTo(int k, int n, int N, int offset, char* res)
+int sumsTo(int k, int n, int N, int offset, uint8_t* res)
 {
 	if(n==1)
 	{
@@ -26,7 +26,7 @@ int sumsTo(int k, int n, int N, int offset, char* res)
 			*(res+total*N+offset)=i;
 			if(total && offset)
 			{
-				memcpy(res+total*N, res+(total-1)*N, offset*sizeof(char));
+				memcpy(res+total*N, res+(total-1)*N, offset*sizeof(uint8_t));
 			}
 			total += sumsTo(k-i,n-1, N, offset+1,res+total*N);
 		}

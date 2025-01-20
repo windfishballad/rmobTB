@@ -255,4 +255,8 @@ static inline int cardinality(Board* b)
 	return popcnt(b->allPieces[0]) + popcnt(b->allPieces[1]);
 }
 
+int checkExtra(Board* b);
+
+int checkLegal(Board* b);
+
 #endif /* BOARD_H_ */

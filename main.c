@@ -24,12 +24,19 @@ int main(int argc, char** argv) {
 	fflush(stdout);
 
 	initAttacks();
+	initRegions();
 	initInverseMapping();
+	fillKingPatterns();
 	initCombinatorials();
+
+	fillPawnPatterns();
+
 	initPatterns();
-	//fillKingPatterns();
+
+	printf("Initialization complete\n");
 
 	uciloop();
+
 
 
 

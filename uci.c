@@ -245,23 +245,48 @@ void uciloop()
 				int n = atoi(ptr);
 				int total=0;
 				uint64_t totalSize=0;
+				uint64_t totalHalfSize = 0;
 				uint64_t totalRamSize = 0;
-				TBPattern patterns[10000];
+				uint64_t maxRamSize = 0;
+				uint64_t maxSize = 0;
+				uint64_t maxHalfSize = 0;
 				for(int k=2; k<=n; k++)
-					total += enumerateTBPatterns(&patterns[total], k);
-				for(int i=0;i<total;i++)
 				{
-					uint64_t size = patterns[i].nSlowIndex;
-					uint64_t ramSize = patterns[i].nIndex;
-					totalSize += size;
-					totalRamSize +=  ramSize;
-					printMaterialPattern(response, patterns[i].materialKey, patterns[i].sumOfRanks, patterns[i].sideToPlay);
-					printf("%s : %" PRIu64 "; %" PRIu64 "\n", response, ramSize / 1000000, size/1000000);
-					*response = '\0';
+					total+=totalPawnlessFiles[k-2];
+					for(int j=0;j<totalPawnlessFiles[k-2];j++)
+					{
+						uint64_t size = (*(pawnlessFiles[k-2]+j))->size[0] + (*(pawnlessFiles[k-2]+j))->size[1];
+						uint64_t halfSize = min((*(pawnlessFiles[k-2]+j))->size[0], (*(pawnlessFiles[k-2]+j))->size[1]);
+						uint64_t ramSize = (*(pawnlessFiles[k-2]+j))->nFastIndex;
+						totalSize += size;
+						maxSize = max(maxSize, size);
+						totalRamSize +=  ramSize;
+						maxRamSize = max(ramSize, maxRamSize);
+						totalHalfSize += halfSize;
+						maxHalfSize = max(halfSize, maxHalfSize);
+						sprintf(response, "%s", (*(pawnlessFiles[k-2]+j))->pattern);
+						printf("%s : %" PRIu64 "; %" PRIu64 ", %" PRIu64 "\n", response, ramSize / 1000000, size/1000000, halfSize/1000000);
+						*response = '\0';
+					}
+					total+=totalPawnfulFiles[k-2];
+					for(int j=0;j<totalPawnfulFiles[k-2];j++)
+					{
+						uint64_t size = (*(pawnfulFiles[k-2]+j))->size[0] + (*(pawnfulFiles[k-2]+j))->size[1];
+						uint64_t halfSize = (*(pawnfulFiles[k-2]+j))->symmetric ? size : min((*(pawnfulFiles[k-2]+j))->size[0], (*(pawnfulFiles[k-2]+j))->size[1]);
+						uint64_t ramSize = (*(pawnfulFiles[k-2]+j))->nFastIndex;
+						totalSize += size;
+						maxSize = max(maxSize, size);
+						totalRamSize +=  ramSize;
+						maxRamSize = max(ramSize, maxRamSize);
+						totalHalfSize += halfSize;
+						maxHalfSize = max(halfSize, maxHalfSize);
+						sprintf(response, "%s", (*(pawnfulFiles[k-2]+j))->pattern);
+						printf("%s : %" PRIu64 "; %" PRIu64 ", %" PRIu64 "\n", response, ramSize / 1000000, size/1000000, halfSize/1000000);
+						*response = '\0';
+					}
 				}
-				printf("%d files, %" PRIu64 " ram size; %" PRIu64 " size\n", total, totalRamSize/1000000, totalSize/1000000);
+				printf("%d files, %" PRIu64 " ram size; %" PRIu64 " size; %" PRIu64 " halfsize; %" PRIu64 " max ram size; %" PRIu64 " max size; %" PRIu64 " max half size\n", total, totalRamSize/1000000, totalSize/1000000, totalHalfSize/1000000, maxRamSize / 1000000, maxSize / 1000000, maxHalfSize / 1000000);
 				fflush(stdout);
-
 		}
 		if(strStartsWith(str, "printTBPattern2"))
 		{
@@ -269,36 +294,34 @@ void uciloop()
 				ptr = strtok(NULL, " ");
 				int n = atoi(ptr);
 				int total=0;
-				uint64_t totalSize=0;
-				uint64_t totalRamSize = 0;
+				uint64_t totalRamSize = 0, maxRamSize=0;
 				for(int k=2; k<=n; k++)
 				{
 					total+=totalPawnless[k-2];
 					for(int j=0;j<totalPawnless[k-2];j++)
 					{
-						uint64_t size = (*(pawnless[k-2]+j))->nSlowIndex;
 						uint64_t ramSize = (*(pawnless[k-2]+j))->nIndex;
-						totalSize += size;
 						totalRamSize +=  ramSize;
+						maxRamSize = max(maxRamSize, ramSize);
 						printMaterialPattern(response, (*(pawnless[k-2]+j))->materialKey, (*(pawnless[k-2]+j))->sumOfRanks, (*(pawnless[k-2]+j))->sideToPlay);
-						printf("%s : %" PRIu64 "; %" PRIu64 "\n", response, ramSize / 1000000, size/1000000);
+						printf("%s : %" PRIu64 "\n", response, ramSize / 1000000);
 						*response = '\0';
 					}
 					total+=totalPawnful[k-2];
 					for(int j=0;j<totalPawnful[k-2];j++)
 					{
-						uint64_t size = (*(pawnfuls[k-2]+j))->nSlowIndex;
 						uint64_t ramSize = (*(pawnfuls[k-2]+j))->nIndex;
-						totalSize += size;
+						maxRamSize = max(maxRamSize, ramSize);
 						totalRamSize +=  ramSize;
 						printMaterialPattern(response, (*(pawnfuls[k-2]+j))->materialKey, (*(pawnfuls[k-2]+j))->sumOfRanks, (*(pawnfuls[k-2]+j))->sideToPlay);
-						printf("%s : %" PRIu64 "; %" PRIu64 "\n", response, ramSize / 1000000, size/1000000);
+						printf("%s : %" PRIu64 "\n", response, ramSize / 1000000);
 						*response = '\0';
 					}
 				}
-				printf("%d files, %" PRIu64 " ram size; %" PRIu64 " size\n", total, totalRamSize/1000000, totalSize/1000000);
+				printf("%d files, %" PRIu64 " total ram size; %" PRIu64 " max ram size\n", total, totalRamSize/1000000, maxRamSize/1000000);
 				fflush(stdout);
 		}
+		/*
 		if(strStartsWith(str, "testIndex"))
 		{
 			graphicBoard(&p.board, response);
@@ -312,22 +335,23 @@ void uciloop()
 			printf("Index : %"  PRIu64 "\n\n", index);
 			printf("White king index : %" PRIu64 "\n\n", index&15);
 			Board newBoard;
-			indexToBoardPawnless(index, &newBoard, TBPatterns[TBkey]);
+			indexToBoard(index, &newBoard, TBPatterns[TBkey], 0);
 			graphicBoard(&newBoard, response);
 			printf("%s\n", response);
 
 		}
+		*/
 		if(strStartsWith(str, "setoption name Threads value "))
 		{
 				nThreads = atoi(str + strlen("setoption name Threads value "));
 				printf("Threads set to %d\n", nThreads);
 		}
-		if(strStartsWith(str, "countLegal"))
+		if(strStartsWith(str, "countLegal1"))
 		{
 			ptr = strtok(str, " ");
 			ptr = strtok(NULL, " ");
 			int n = atoi(ptr);
-			uint64_t totalIndex=0, totalSlowIndex=0, totalLegal=0, maxIndex=0, maxSlowIndex=0, maxLegal=0;
+			uint64_t totalIndex=0, totalLegal=0, maxIndex=0, maxLegal=0;
 
 			struct timeval time;
 			gettimeofday(&time, NULL);
@@ -342,9 +366,6 @@ void uciloop()
 					printf("Number of indices in RAM: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nIndex);
 					totalIndex += (*(pawnless[k-2]+j))->nIndex;
 					maxIndex = (*(pawnless[k-2]+j))->nIndex > maxIndex ? (*(pawnless[k-2]+j))->nIndex : maxIndex;
-					printf("Number of indices in file: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nSlowIndex);
-					totalSlowIndex += (*(pawnless[k-2]+j))->nSlowIndex;
-					maxSlowIndex = (*(pawnless[k-2]+j))->nSlowIndex > maxSlowIndex ? (*(pawnless[k-2]+j))->nSlowIndex : maxSlowIndex;
 					countLegalPositions(*(pawnless[k-2]+j));
 					printf("Number of legal positions: %" PRIu64 "\n", (*(pawnless[k-2]+j))->nLegal);
 					totalLegal += (*(pawnless[k-2]+j))->nLegal;
@@ -358,9 +379,7 @@ void uciloop()
 					printf("Number of indices in RAM: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nIndex);
 					totalIndex += (*(pawnfuls[k-2]+j))->nIndex;
 					maxIndex = (*(pawnfuls[k-2]+j))->nIndex > maxIndex ? (*(pawnfuls[k-2]+j))->nIndex : maxIndex;
-					printf("Number of indices in file: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nSlowIndex);
-					totalSlowIndex += (*(pawnfuls[k-2]+j))->nSlowIndex;
-					maxSlowIndex = (*(pawnfuls[k-2]+j))->nSlowIndex > maxSlowIndex ? (*(pawnfuls[k-2]+j))->nSlowIndex : maxSlowIndex;
+
 					countLegalPositions(*(pawnfuls[k-2]+j));
 					printf("Number of legal positions: %" PRIu64 "\n", (*(pawnfuls[k-2]+j))->nLegal);
 					totalLegal += (*(pawnfuls[k-2]+j))->nLegal;
@@ -382,23 +401,156 @@ void uciloop()
 			elapsed = elapsed % 1000;
 			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
 			printf("Total indices: %" PRIu64 "\n", totalIndex / 1000000);
-			printf("Total slow indices: %" PRIu64 "\n", totalSlowIndex / 1000000);
 			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
 			printf("Max indices: %" PRIu64 "\n", maxIndex / 1000000);
-			printf("Max slow indices: %" PRIu64 "\n", maxSlowIndex / 1000000);
 			printf("Max legal positions: %" PRIu64 "\n", maxLegal / 1000000);
 		}
-		if(strStartsWith(str, "special"))
+		if(strStartsWith(str, "countLegal2"))
 		{
-			TBPattern pattern;
-			strToMaterialKey("KPPvK", pattern.materialKey);
-			completeTBPattern(&pattern);
-			printf("%s\n", pattern.pattern);
-			countLegalPositions(&pattern);
-			printf("%" PRIu64 " legal positions\n", pattern.nLegal);
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			int n = atoi(ptr);
+			uint64_t totalFastIndex=0, totalLegal=0, maxFastIndex=0, maxLegal=0;
+
+			struct timeval time;
+			gettimeofday(&time, NULL);
+			int64_t now = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+
+			for(int k=2; k<=n;k++)
+			{
+				printf("Cardinality %d - total pawnless %d - total pawnful %d\n", k, totalPawnlessFiles[k-2], totalPawnfulFiles[k-2]);
+				for(int j=0;j<totalPawnlessFiles[k-2];j++)
+				{
+					printf("Working on pattern : %s\n", (*(pawnlessFiles[k-2]+j))->pattern);
+					printf("Number of indices in RAM: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nFastIndex);
+					totalFastIndex += (*(pawnlessFiles[k-2]+j))->nFastIndex;
+					maxFastIndex = (*(pawnlessFiles[k-2]+j))->nFastIndex > maxFastIndex ? (*(pawnlessFiles[k-2]+j))->nFastIndex : maxFastIndex;
+					countLegalPositions2(*(pawnlessFiles[k-2]+j));
+					printf("Number of legal positions White to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nLegal[0]);
+					printf("Number of legal positions Black to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nLegal[1]);
+					uint64_t newLegal = (*(pawnlessFiles[k-2]+j))->nLegal[0]+(*(pawnlessFiles[k-2]+j))->nLegal[1];
+					totalLegal += newLegal;
+					maxLegal =  totalLegal > maxLegal ? totalLegal : maxLegal;
+					fflush(stdout);
+				}
+				for(int j=0;j<totalPawnfulFiles[k-2];j++)
+				{
+					printf("Working on pattern : %s\n", (*(pawnfulFiles[k-2]+j))->pattern);
+					printf("Number of indices in RAM: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->nFastIndex);
+					totalFastIndex += (*(pawnfulFiles[k-2]+j))->nFastIndex;
+					maxFastIndex = (*(pawnfulFiles[k-2]+j))->nFastIndex > maxFastIndex ? (*(pawnfulFiles[k-2]+j))->nFastIndex : maxFastIndex;
+					countLegalPositions2(*(pawnfulFiles[k-2]+j));
+					printf("Number of legal positions White to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->nLegal[0]);
+					printf("Number of legal positions Black to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->nLegal[1]);
+					uint64_t newLegal = (*(pawnfulFiles[k-2]+j))->nLegal[0]+(*(pawnfulFiles[k-2]+j))->nLegal[1];
+					totalLegal += newLegal;
+					maxLegal =  totalLegal > maxLegal ? totalLegal : maxLegal;
+					fflush(stdout);
+				}
+			}
+
+			gettimeofday(&time, NULL);
+			int64_t then = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+			int64_t elapsed = then - now;
+			int64_t days = elapsed / (24*60*60*1000);
+			elapsed = elapsed % (24*60*60*1000);
+			int64_t hours = elapsed / (60*60*1000);
+			elapsed = elapsed % (60*60*1000);
+			int64_t minutes = elapsed / (60*1000);
+			elapsed = elapsed % (60*1000);
+			int64_t seconds = elapsed / 1000;
+			elapsed = elapsed % 1000;
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+			printf("Total fast indices: %" PRIu64 "\n", totalFastIndex / 1000000);
+			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
+			printf("Max indices: %" PRIu64 "\n", maxFastIndex / 1000000);
+			printf("Max legal positions: %" PRIu64 "\n", maxLegal / 1000000);
+		}
+		if(strStartsWith(str, "countLegal3"))
+		{
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			int n = atoi(ptr);
+			uint64_t totalFastIndex=0, totalLegal=0, maxFastIndex=0, maxLegal=0;
+
+			struct timeval time;
+			gettimeofday(&time, NULL);
+			int64_t now = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+
+			for(int k=2; k<=n;k++)
+			{
+				printf("Cardinality %d - total pawnless %d - total pawnful %d\n", k, totalPawnlessFiles[k-2], totalPawnfulFiles[k-2]);
+				for(int j=0;j<totalPawnlessFiles[k-2];j++)
+				{
+					printf("Working on pattern : %s\n", (*(pawnlessFiles[k-2]+j))->pattern);
+					printf("Number of indices in RAM: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nFastIndex);
+					totalFastIndex += (*(pawnlessFiles[k-2]+j))->nFastIndex;
+					maxFastIndex = (*(pawnlessFiles[k-2]+j))->nFastIndex > maxFastIndex ? (*(pawnlessFiles[k-2]+j))->nFastIndex : maxFastIndex;
+					countLegalPositions3(*(pawnlessFiles[k-2]+j));
+					printf("Number of legal positions White to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nLegal[0]);
+					printf("Number of legal positions Black to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nLegal[1]);
+					uint64_t newLegal = (*(pawnlessFiles[k-2]+j))->nLegal[0]+(*(pawnlessFiles[k-2]+j))->nLegal[1];
+					totalLegal += newLegal;
+					maxLegal =  totalLegal > maxLegal ? totalLegal : maxLegal;
+					fflush(stdout);
+				}
+				for(int j=0;j<totalPawnfulFiles[k-2];j++)
+				{
+					printf("Working on pattern : %s\n", (*(pawnfulFiles[k-2]+j))->pattern);
+					printf("Number of indices in RAM: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->nFastIndex);
+					totalFastIndex += (*(pawnfulFiles[k-2]+j))->nFastIndex;
+					maxFastIndex = (*(pawnfulFiles[k-2]+j))->nFastIndex > maxFastIndex ? (*(pawnfulFiles[k-2]+j))->nFastIndex : maxFastIndex;
+					countLegalPositions3(*(pawnfulFiles[k-2]+j));
+					printf("Number of legal positions White to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->nLegal[0]);
+					printf("Number of legal positions Black to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->nLegal[1]);
+					uint64_t newLegal = (*(pawnfulFiles[k-2]+j))->nLegal[0]+(*(pawnfulFiles[k-2]+j))->nLegal[1];
+					totalLegal += newLegal;
+					maxLegal =  totalLegal > maxLegal ? totalLegal : maxLegal;
+					fflush(stdout);
+				}
+			}
+
+			gettimeofday(&time, NULL);
+			int64_t then = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+			int64_t elapsed = then - now;
+			int64_t days = elapsed / (24*60*60*1000);
+			elapsed = elapsed % (24*60*60*1000);
+			int64_t hours = elapsed / (60*60*1000);
+			elapsed = elapsed % (60*60*1000);
+			int64_t minutes = elapsed / (60*1000);
+			elapsed = elapsed % (60*1000);
+			int64_t seconds = elapsed / 1000;
+			elapsed = elapsed % 1000;
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+			printf("Total fast indices: %" PRIu64 "\n", totalFastIndex / 1000000);
+			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
+			printf("Max indices: %" PRIu64 "\n", maxFastIndex / 1000000);
+			printf("Max legal positions: %" PRIu64 "\n", maxLegal / 1000000);
+		}
+		if(strStartsWith(str, "special1"))
+		{
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			uint8_t materialKey[2][5];
+			strToMaterialKey(ptr, materialKey);
+			countLegalPositions2(TBFiles[materialKeyIndex2(materialKey)]);
+			printf("%" PRIu64 " legal positions\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0] + TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
+			//printf("%" PRIu64 " legal positions white to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0]);
+			//printf("%" PRIu64 " legal positions black to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
 			fflush(stdout);
 		}
-
+		if(strStartsWith(str, "special2"))
+		{
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			uint8_t materialKey[2][5];
+			strToMaterialKey(ptr, materialKey);
+			countLegalPositions3(TBFiles[materialKeyIndex2(materialKey)]);
+			printf("%" PRIu64 " legal positions\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0] + TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
+			//printf("%" PRIu64 " legal positions white to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0]);
+			//printf("%" PRIu64 " legal positions black to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
+			fflush(stdout);
+		}
 		if(strStartsWith(str, "testRMob"))
 		{
 			ptr = strtok(str, " ");
