@@ -48,10 +48,10 @@ uint32_t pawnPatternsSize[4][3][21];
 uint32_t* pawnPatternsInverse[4][3][21];
 uint8_t pawnPatternsBits[4][3][21];
 
-uint32_t* kingPatterns[2][5][2]; //for pawnless/pawnful; lead piece
-uint32_t* kingPatternsInverse[2][5][2];
-uint32_t kingPatternsSize[2][5][5]; //cumulative per occupation of the pawn region
-uint8_t kingPatternsBits[2][5]; //number of bits needed per king pattern for fast indices
+uint32_t* kingPatterns[2][6][2]; //for pawnless/pawnful; lead piece
+uint32_t* kingPatternsInverse[2][6][2];
+uint32_t kingPatternsSize[2][6][5]; //cumulative per occupation of the pawn region
+uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fast indices
 
 int nThreads=30;
 
@@ -550,12 +550,14 @@ void completeTBPattern(TBPattern* res)
 		if(res->materialKey[0][j] != res->materialKey[1][j])
 			res->symmetric=0;
 	}
+	uint8_t sidePriority[2] = {1 - res->sideToPlay, res->sideToPlay};
 	const uint8_t priority[4] = {2, 3, 1, 4};
-	for(int j=0;j<4;j++)
-	{
-		if(res->materialKey[res->sideToPlay][priority[j]] == 1)
-			res->leadPiece=priority[j];
-	}
+	for(int i=0; i<4; i++)
+		for(int j=0;j<4;j++)
+		{
+			if(res->materialKey[sidePriority[i]][priority[j]] == 1)
+				res->leadPiece=priority[j] + i ? 0 : 5;
+		}
 
 	printMaterialPattern(res->pattern, res->materialKey, res->sumOfRanks, res->sideToPlay);
 	res->nLegal=0;
@@ -601,12 +603,14 @@ void completeTBFile(TBFile* res)
 	}
 	for(int i=0; i<2; i++)
 	{
+		uint8_t sidePriority[2] = {1-i,i};
 		const uint8_t priority[4] = {2, 3, 1, 4};
-		for(int j=0;j<4;j++)
-		{
-			if(res->materialKey[i][priority[j]] == 1)
-				res->leadPiece[i]=priority[j];
-		}
+		for(int k=0; k<2; k++)
+			for(int j=0;j<4;j++)
+			{
+				if(res->materialKey[sidePriority[k]][priority[j]] == 1)
+					res->leadPiece[i]=priority[j] + k ? 0 : 5;
+			}
 		res->kingPatternIndex[i] = kingPatterns[res->pawnful ? 1 : 0][res->leadPiece[i]][i];
 		res->inverseKingPatternIndex[i] = kingPatterns[res->pawnful ? 1 : 0][res->leadPiece[i]][i];
 		if(res->pawnful)
@@ -929,7 +933,10 @@ int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe)
 	if(pattern->leadPiece)
 	{
 		current >>= 6;
-		board->pieces[pattern->leadPiece+1][pattern->sideToPlay] = squareToSquareBB(current);
+		if(pattern->leadPiece < 5)
+			board->pieces[pattern->leadPiece+1][pattern->sideToPlay] = squareToSquareBB(current);
+		else
+			board->pieces[pattern->leadPiece-3][1-pattern->sideToPlay] = squareToSquareBB(current);
 	}
 
 	//Place the other non-pawn pieces
@@ -938,7 +945,7 @@ int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe)
 	for(int i=0; i<2; i++)
 		for(int j=1; j< 5; j++)
 		{
-			if((i != pattern->sideToPlay) || (j != pattern->leadPiece))
+			if(((i== pattern->sideToPlay) && (j != pattern->leadPiece)) || ((i != pattern->sideToPlay) && ((j+4) != pattern->leadPiece)))
 			{
 				switch(pattern->materialKey[i][j])
 				{
@@ -1510,20 +1517,20 @@ void strToMaterialKey(char* str, uint8_t materialKey[2][5])
 
 void fillKingPatterns()
 {
-	memset(&(kingPatternsSize[0][0][0]), 0, 50 * sizeof(uint32_t));
-	uint32_t otherKingPatternsSize[2][5][5];
-	memset(&(otherKingPatternsSize[0][0][0]), 0, 50 * sizeof(uint32_t));
+	memset(&(kingPatternsSize[0][0][0]), 0, 60 * sizeof(uint32_t));
+	uint32_t otherKingPatternsSize[2][6][5];
+	memset(&(otherKingPatternsSize[0][0][0]), 0, 60 * sizeof(uint32_t));
 
 	uint64_t whiteKingSquares = FIRST_OCTANT;
 	uint64_t blackKingSquares = ~ ((uint64_t) 0);
 	uint64_t leadPieceSquares = ~ ((uint64_t) 0);
 
 
-	uint32_t* tempKingPatterns[2][5][2];
-	uint32_t* tempKingPatternsInverse[2][5][2];
+	uint32_t* tempKingPatterns[2][6][2];
+	uint32_t* tempKingPatternsInverse[2][6][2];
 
 	for(int i=0;i<2;i++)
-		for(int j=0; j<5; j++)
+		for(int j=0; j<6; j++)
 			for(int k=0; k<2; k++)
 			{
 				tempKingPatterns[i][j][k] = (uint32_t*) malloc(131072 * sizeof(uint32_t));
@@ -1563,7 +1570,7 @@ void fillKingPatterns()
 	fillKingPatterns2(1, whiteKingSquares, blackKingSquares, leadPieceSquares, tempKingPatterns, tempKingPatternsInverse, otherKingPatternsSize);
 
 	for(int i=0; i<2;i++)
-		for(int j=0; j<5; j++)
+		for(int j=0; j<6; j++)
 			kingPatternsBits[i][j] = nBits((uint64_t ) kingPatternsSize[i][j][0]);
 
 
@@ -1571,7 +1578,7 @@ void fillKingPatterns()
 
 	//Pawnless patterns are just copied
 
-	for(int j=0; j<5; j++)
+	for(int j=0; j<6; j++)
 		for(int k=0; k<2; k++)
 		{
 			kingPatterns[0][j][k] = (uint32_t*) malloc(kingPatternsSize[0][j][0] * sizeof(uint32_t));
@@ -1587,7 +1594,7 @@ void fillKingPatterns()
 
 
 
-	for(int j=0; j<5; j++)
+	for(int j=0; j<6; j++)
 	{
 
 		kingPatternsSize[1][j][4] =  kingPatternsSize[1][j][4] + kingPatternsSize[1][j][3] + kingPatternsSize[1][j][2] + kingPatternsSize[1][j][1];
@@ -1633,26 +1640,8 @@ void fillKingPatterns()
 	}
 
 
-		/*
-
-		for(int j=0; j<5; j++)
-				for(int k=0; k<2; k++)
-				{
-					kingPatterns[1][j][k] = (uint32_t*) malloc(kingPatternsSize[1][j][4] * sizeof(uint32_t));
-					kingPatternsInverse[1][j][k] = (uint32_t*) malloc(32*64 *(j ? 64 : 1) * sizeof(uint32_t));
-					memcpy(kingPatterns[1][j][k], tempKingPatterns[1][j][k], kingPatternsSize[1][j][4] * sizeof(uint32_t));
-					memcpy(kingPatternsInverse[1][j][k], tempKingPatternsInverse[1][j][k], 32*64 *(j ? 64 : 1) * sizeof(uint32_t));
-				}
-		*/
-
-
-
-
-
-
-
 	for(int i=0;i<2;i++)
-			for(int j=0; j<5; j++)
+			for(int j=0; j<6; j++)
 				for(int k=0; k<2; k++)
 				{
 					free(tempKingPatterns[i][j][k]);
@@ -1661,7 +1650,7 @@ void fillKingPatterns()
 
 }
 
-void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSquares, uint64_t leadPieceSquares, uint32_t* tempKingPatterns[][5][2], uint32_t* tempKingPatternsInverse[][5][2], uint32_t otherKingPatternsSize[][5][5])
+void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSquares, uint64_t leadPieceSquares, uint32_t* tempKingPatterns[][6][2], uint32_t* tempKingPatternsInverse[][6][2], uint32_t otherKingPatternsSize[][6][5])
 {
 
 	uint64_t whiteKingLocation =  type ? RIGHT_HALF : (FIRST_OCTANT | FIRST_RAY);
@@ -1689,7 +1678,7 @@ void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSq
 		}
 
 
-		for(piece = 1; piece < 5; piece++) // N to Q
+		for(piece = 1; piece < 5; piece++) // N to Q, side to play
 		{
 			uint64_t pieceSquares = leadPieceSquares & (~ (squareToSquareBB(square)));
 			while(pieceSquares)
@@ -1727,6 +1716,27 @@ void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSq
 			}
 
 		}
+
+		piece=5;
+		uint64_t pieceSquares = leadPieceSquares & (~ (squareToSquareBB(square)));
+		while(pieceSquares)
+		{
+			uint32_t pieceSquare = pop_lsb(&pieceSquares);
+			uint64_t occupancy = squareToSquareBB(square);
+			occupancy |= squareToSquareBB(pieceSquare);
+			blackKingSquares2 = blackKingSquares & ~ occupancy;
+			while(blackKingSquares2)
+			{
+				uint32_t square2 = pop_lsb(&blackKingSquares2);
+				tempKingPatterns[type][piece][0][kingPatternsSize[type][piece][0]] = squareEncoding + (1 << whiteKingBits) * square2 + 64 * (1 << whiteKingBits) * pieceSquare;
+				tempKingPatternsInverse[type][piece][0][kingPatternsSize[type][piece][0]] = kingPatternsSize[type][piece][0];
+				kingPatternsSize[type][piece][0] = kingPatternsSize[type][piece][0]+1;
+				uint64_t thisOccupancy = occupancy | squareToSquareBB(square2);
+				int pawnOccupancy = popcnt(thisOccupancy & PAWN_REGION);
+				kingPatternsSize[type][piece][1 + pawnOccupancy] = kingPatternsSize[type][piece][1 + pawnOccupancy]+1;
+			}
+		}
+
 	}
 
 	//Black to play
@@ -1783,9 +1793,24 @@ void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSq
 				}
 			}
 		}
+		piece=5;
+		uint64_t pieceSquares = leadPieceSquares & (~ (squareToSquareBB(square2)));
+		while(pieceSquares)
+		{
+			uint32_t pieceSquare = pop_lsb(&pieceSquares);
+			uint64_t occupancy = squareToSquareBB(square2);
+			occupancy |= squareToSquareBB(pieceSquare);
+			whiteKingSquares2 = whiteKingSquares &  ~ occupancy;
+			while(whiteKingSquares2)
+			{
+				uint32_t squareEncoding = ctz(pext(whiteKingSquares2, whiteKingLocation));
+				pop_lsb(&whiteKingSquares2);
+				tempKingPatterns[type][piece][1][otherKingPatternsSize[type][piece][0]] = squareEncoding + (1 << whiteKingBits) * square2 + 64 * (1 << whiteKingBits) * pieceSquare;
+				tempKingPatternsInverse[type][piece][1][squareEncoding + (1 << whiteKingBits) * square2 + 64 * (1 << whiteKingBits) * pieceSquare] = otherKingPatternsSize[type][piece][0];
+				otherKingPatternsSize[type][piece][0] = otherKingPatternsSize[type][piece][0]+1;
+			}
+		}
 	}
-
-
 
 }
 

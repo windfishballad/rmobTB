@@ -41,10 +41,10 @@ extern uint32_t pawnPatternsSize[4][3][21];
 extern uint32_t* pawnPatternsInverse[4][3][21];
 extern uint8_t pawnPatternsBits[4][3][21];
 
-extern uint32_t* kingPatterns[2][5][2]; //for pawnless/pawnful; lead piece; side to play
-extern uint32_t* kingPatternsInverse[2][5][2];
-extern uint32_t kingPatternsSize[2][5][5]; //total and cumulative per occupation of the pawn region
-extern uint8_t kingPatternsBits[2][5]; //number of bits needed per king pattern for fast indices
+extern uint32_t* kingPatterns[2][6][2]; //for pawnless/pawnful; lead piece; side to play; 5 in case lead piece is not for side to play
+extern uint32_t* kingPatternsInverse[2][6][2];
+extern uint32_t kingPatternsSize[2][6][5]; //total and cumulative per occupation of the pawn region
+extern uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fast indices
 
 extern int nThreads;
 
@@ -287,7 +287,7 @@ void* threadPrintLegalPositions2(void* arg);
 
 void fillKingPatterns();
 
-void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSquares, uint64_t leadPieceSquares, uint32_t* tempKingPatterns[][5][2], uint32_t* tempKingPatternsInverse[][5][2], uint32_t otherKingPatternsSize[][5][5]);
+void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSquares, uint64_t leadPieceSquares, uint32_t* tempKingPatterns[][6][2], uint32_t* tempKingPatternsInverse[][6][2], uint32_t otherKingPatternsSize[][6][5]);
 
 void fillPawnPatterns();
 
