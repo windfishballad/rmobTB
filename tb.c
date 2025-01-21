@@ -552,11 +552,11 @@ void completeTBPattern(TBPattern* res)
 	}
 	uint8_t sidePriority[2] = {1 - res->sideToPlay, res->sideToPlay};
 	const uint8_t priority[4] = {2, 3, 1, 4};
-	for(int i=0; i<4; i++)
+	for(int i=0; i<2; i++)
 		for(int j=0;j<4;j++)
 		{
 			if(res->materialKey[sidePriority[i]][priority[j]] == 1)
-				res->leadPiece=priority[j] + i ? 0 : 5;
+				res->leadPiece=priority[j] + i ? 0 : 4;
 		}
 
 	printMaterialPattern(res->pattern, res->materialKey, res->sumOfRanks, res->sideToPlay);
@@ -565,12 +565,12 @@ void completeTBPattern(TBPattern* res)
 
 
 
-	res->kingPatternIndex = kingPatterns[res->pawnful ? 1 : 0][res->leadPiece][res->sideToPlay];
-	res->inverseKingPatternIndex = kingPatterns[res->pawnful ? 1 : 0][res->leadPiece][res->sideToPlay];
+	res->kingPatternIndex = kingPatterns[res->pawnful ? 1 : 0][min(5,res->leadPiece)][res->sideToPlay];
+	res->inverseKingPatternIndex = kingPatterns[res->pawnful ? 1 : 0][min(5,res->leadPiece)][res->sideToPlay];
 
-	res->kingPatternBits = kingPatternsBits[res->pawnful ? 1 : 0][res->leadPiece];
+	res->kingPatternBits = kingPatternsBits[res->pawnful ? 1 : 0][min(5,res->leadPiece)];
 	res->kingPatternMask = (((uint32_t) 1) << res->kingPatternBits) - 1;
-	res->kingPatternSize = kingPatternsSize[res->pawnful ? 1 : 0][res->leadPiece][res->pawnful ? 4 : 0];
+	res->kingPatternSize = kingPatternsSize[res->pawnful ? 1 : 0][min(5,res->leadPiece)][res->pawnful ? 4 : 0];
 
 	if(res->pawnful)
 	{
@@ -609,15 +609,15 @@ void completeTBFile(TBFile* res)
 			for(int j=0;j<4;j++)
 			{
 				if(res->materialKey[sidePriority[k]][priority[j]] == 1)
-					res->leadPiece[i]=priority[j] + k ? 0 : 5;
+					res->leadPiece[i]=priority[j] + k ? 0 : 4;
 			}
-		res->kingPatternIndex[i] = kingPatterns[res->pawnful ? 1 : 0][res->leadPiece[i]][i];
-		res->inverseKingPatternIndex[i] = kingPatterns[res->pawnful ? 1 : 0][res->leadPiece[i]][i];
+		res->kingPatternIndex[i] = kingPatterns[res->pawnful ? 1 : 0][min(5,res->leadPiece[i])][i];
+		res->inverseKingPatternIndex[i] = kingPatterns[res->pawnful ? 1 : 0][min(5,res->leadPiece[i])][i];
 		if(res->pawnful)
 			for(int j=0; j<5; j++)
-				res->kingPatternSize[i][j] = kingPatternsSize[1][res->leadPiece[i]][j+1]-kingPatternsSize[1][res->leadPiece[i]][j];
+				res->kingPatternSize[i][j] = kingPatternsSize[1][min(5,res->leadPiece[i])][j+1]-kingPatternsSize[1][min(5,res->leadPiece[i])][j];
 		else
-			res->kingPatternSize[i][0] = kingPatternsSize[0][res->leadPiece[i]][0];
+			res->kingPatternSize[i][0] = kingPatternsSize[0][min(5,res->leadPiece[i])][0];
 	}
 
 	printMaterialPattern2(res->pattern, res->materialKey);
@@ -663,7 +663,7 @@ uint64_t fileSize(TBPattern* pattern)
 {
 
 	//Place kings and lead piece
-	uint64_t res = (1 << kingPatternsBits[pattern->pawnful ? 1 : 0][pattern->leadPiece]);
+	uint64_t res = (1 << kingPatternsBits[pattern->pawnful ? 1 : 0][min(5,pattern->leadPiece)]);
 
 	//placePawns
 	if(pattern->pawnful)
@@ -1345,7 +1345,7 @@ void countLegalPositions(TBPattern* pattern)
 
 	for(int i=0;i<nThreads;i++)
 	{
-		pthread_create(threads+i, NULL, threadCountLegalPositions, (void*) (data+i));
+		pthread_create(threads+i, NULL, threadPrintLegalPositions, (void*) (data+i));
 	}
 
 	for(int i=0;i<nThreads;i++)
@@ -1405,7 +1405,7 @@ void countLegalPositions3(TBFile* file)
 
 	for(int i=0;i<nThreads;i++)
 	{
-		pthread_create(threads+i, NULL, threadCountLegalPositions2, (void*) (data+i));
+		pthread_create(threads+i, NULL, threadPrintLegalPositions2, (void*) (data+i));
 	}
 
 	for(int i=0;i<nThreads;i++)
@@ -1442,7 +1442,7 @@ void fillSlowIndexStructure(TBFile* file)
 				//Place the kings and the lead piece
 
 
-				file->nSlowIndex[i][j] = kingPatternsSize[1][file->leadPiece[i]][j+1] - kingPatternsSize[1][file->leadPiece[i]][j];
+				file->nSlowIndex[i][j] = kingPatternsSize[1][min(5,file->leadPiece[i])][j+1] - kingPatternsSize[1][min(5,file->leadPiece[i])][j];
 				int nPiecesPlaced = (file->leadPiece[i] ? 3 : 2);
 				int nPiecesPlacedInPawnRegion = j;
 
