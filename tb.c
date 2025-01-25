@@ -53,7 +53,7 @@ uint32_t* kingPatternsInverse[2][6][2];
 uint32_t kingPatternsSize[2][6][5]; //cumulative per occupation of the pawn region
 uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fast indices
 
-int nThreads=30;
+int nThreads=15;
 
 int inverseMapping[256];
 
@@ -556,7 +556,7 @@ void completeTBPattern(TBPattern* res)
 		for(int j=0;j<4;j++)
 		{
 			if(res->materialKey[sidePriority[i]][priority[j]] == 1)
-				res->leadPiece=priority[j] + i ? 0 : 4;
+				res->leadPiece=priority[j] + (i ? 0 : 4);
 		}
 
 	printMaterialPattern(res->pattern, res->materialKey, res->sumOfRanks, res->sideToPlay);
@@ -609,7 +609,7 @@ void completeTBFile(TBFile* res)
 			for(int j=0;j<4;j++)
 			{
 				if(res->materialKey[sidePriority[k]][priority[j]] == 1)
-					res->leadPiece[i]=priority[j] + k ? 0 : 4;
+					res->leadPiece[i]=priority[j] + (k ? 0 : 4);
 			}
 		res->kingPatternIndex[i] = kingPatterns[res->pawnful ? 1 : 0][min(5,res->leadPiece[i])][i];
 		res->inverseKingPatternIndex[i] = kingPatterns[res->pawnful ? 1 : 0][min(5,res->leadPiece[i])][i];
@@ -676,7 +676,7 @@ uint64_t fileSize(TBPattern* pattern)
 	for(int i=0; i<2; i++)
 		for(int j=1; j<5; j++)
 		{
-			if((i != pattern->sideToPlay) || (j != pattern->leadPiece))
+			if(((i== pattern->sideToPlay) && (j != pattern->leadPiece)) || ((i != pattern->sideToPlay) && ((j+4) != pattern->leadPiece)))
 			{
 				switch(pattern->materialKey[i][j])
 				{
@@ -900,6 +900,8 @@ int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe)
 	//Place the kings and lead piece
 	uint32_t current = index & pattern->kingPatternMask;
 
+	uint64_t leadPieceBB = 0;
+
 	if(current >= pattern->kingPatternSize)
 		return 0;
 
@@ -933,10 +935,11 @@ int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe)
 	if(pattern->leadPiece)
 	{
 		current >>= 6;
+		leadPieceBB = squareToSquareBB(current);
 		if(pattern->leadPiece < 5)
-			board->pieces[pattern->leadPiece+1][pattern->sideToPlay] = squareToSquareBB(current);
+			board->pieces[pattern->leadPiece+1][pattern->sideToPlay] = leadPieceBB;
 		else
-			board->pieces[pattern->leadPiece-3][1-pattern->sideToPlay] = squareToSquareBB(current);
+			board->pieces[pattern->leadPiece-3][1-pattern->sideToPlay] = leadPieceBB;
 	}
 
 	//Place the other non-pawn pieces
@@ -1045,15 +1048,15 @@ int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe)
 
 		board->checkers = checkers(board, board->us);
 
-		//if(!checkExtra(board))
-			//return 0;
+		if(!checkExtra(board))
+			return 0;
 
 
 		//Only allow one version of symmetry along the antidiagnoal if both kings are on it. May have duplicate when there is no lead piece.
 		//In a specific piece order, the highest one on the upper right must come before the lower one on the lower right.
 
-		/*
-		if((!pattern->pawnful) && (!pattern->leadPiece) && (board->pieces[0][0] & FIRST_RAY) && (board->pieces[0][1] & ANTIDIAGONAL))
+
+		if((!pattern->pawnful) && ((!pattern->leadPiece) || (leadPieceBB & ANTIDIAGONAL))  && (board->pieces[0][0] & FIRST_RAY) && (board->pieces[0][1] & ANTIDIAGONAL))
 		{
 			for(int i=0; i<2; i++)
 					for(int j=2;j<6;j++)
@@ -1075,7 +1078,6 @@ int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe)
 							goto good;
 					}
 		}
-		*/
 
 
 	}
@@ -1112,13 +1114,15 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 			else
 				break;
 		}
-		prequel = kingPatternsSize[1][file->leadPiece[board->us]][nPiecesInPawnRegion];
+		prequel = kingPatternsSize[1][min(file->leadPiece[board->us],5)][nPiecesInPawnRegion];
 	}
 
 
 	uint32_t nPiecesPlaced=2;
 
 	uint64_t placedSoFar=0;
+
+	uint64_t leadPieceBB = 0;
 
 	//Place the king and lead piece
 
@@ -1156,9 +1160,17 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 	if(file->leadPiece[board->us])
 	{
 		current >>= 6;
-		board->pieces[file->leadPiece[board->us]+1][board->us] = squareToSquareBB(current);
+		leadPieceBB = squareToSquareBB(current);
+		placedSoFar |= leadPieceBB;
+		if(file->leadPiece[board->us] < 5)
+		{
+			board->pieces[file->leadPiece[board->us]+1][board->us] = leadPieceBB;
+		}
+		else
+		{
+			board->pieces[file->leadPiece[board->us]-3][1 - board->us] = leadPieceBB;
+		}
 		nPiecesPlaced = 3;
-		placedSoFar |= board->pieces[file->leadPiece[board->us]+1][board->us];
 	}
 
 	//Place pawns
@@ -1197,7 +1209,7 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 	for(int i=0; i<2; i++)
 		for(int j=1; j< 5; j++)
 		{
-			if((i != board->us) || (j != file->leadPiece[board->us]))
+			if(((i == board->us) && (j != file->leadPiece[board->us])) || ((i != board->us) && ((j+4) != file->leadPiece[board->us])))
 			{
 				if(!file->materialKey[i][j])
 				{
@@ -1244,8 +1256,37 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 
 	board->checkers = checkers(board, board->us);
 
-	//if(!checkExtra(board))
-		//return 0;
+	if(!checkExtra(board))
+		return 0;
+
+	//Only allow one version of symmetry along the antidiagnoal if both kings are on it. May have duplicate when there is no lead piece.
+			//In a specific piece order, the highest one on the upper right must come before the lower one on the lower right.
+
+
+	if((!file->pawnful) && ((!file->leadPiece[board->us]) || (leadPieceBB & ANTIDIAGONAL)) && (board->pieces[0][0] & FIRST_RAY) && (board->pieces[0][1] & ANTIDIAGONAL))
+	{
+		for(int i=0; i<2; i++)
+				for(int j=2;j<6;j++)
+				{
+					uint64_t upperRightPieces = board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE);
+					uint64_t lowerLeftPieces = board->pieces[j][i] & (SHALLOW_DOWNLEFT_TRIANGLE);
+					while(lowerLeftPieces)
+					{
+						if(!upperRightPieces)
+							return 0;
+						int square = pop_lsb(&lowerLeftPieces);
+						int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+						if(square < visAvis)
+							return 0;
+						if(square > visAvis)
+							goto good;
+					}
+					if(upperRightPieces)
+						goto good;
+				}
+	}
+
+good:
 
 	return 1;
 }
@@ -1345,7 +1386,7 @@ void countLegalPositions(TBPattern* pattern)
 
 	for(int i=0;i<nThreads;i++)
 	{
-		pthread_create(threads+i, NULL, threadPrintLegalPositions, (void*) (data+i));
+		pthread_create(threads+i, NULL, threadCountLegalPositions, (void*) (data+i));
 	}
 
 	for(int i=0;i<nThreads;i++)
@@ -1405,7 +1446,7 @@ void countLegalPositions3(TBFile* file)
 
 	for(int i=0;i<nThreads;i++)
 	{
-		pthread_create(threads+i, NULL, threadPrintLegalPositions2, (void*) (data+i));
+		pthread_create(threads+i, NULL, threadCountLegalPositions2, (void*) (data+i));
 	}
 
 	for(int i=0;i<nThreads;i++)
@@ -1459,7 +1500,7 @@ void fillSlowIndexStructure(TBFile* file)
 
 				for(int k=0; k<2; k++)
 					for(int l = 1; l < 5; l++)
-						if((i != k) || (l != file->leadPiece[i]))
+						if(((i == k) && (l != file->leadPiece[i])) || ((i != k) && ( (l+4) != file->leadPiece[i])))
 						{
 							file->nSlowIndex[i][j] *= combinatorialCoefficients[file->materialKey[k][l]][64 - nPiecesPlaced];
 							nPiecesPlaced += file->materialKey[k][l];
@@ -1473,7 +1514,7 @@ void fillSlowIndexStructure(TBFile* file)
 		{
 			//Place the kings and the lead piece
 
-			file->nSlowIndex[i][0] = kingPatternsSize[0][file->leadPiece[i]][0];
+			file->nSlowIndex[i][0] = kingPatternsSize[0][min(5,file->leadPiece[i])][0];
 			int nPiecesPlaced = (file->leadPiece[i] ? 3 : 2);
 
 
@@ -1481,7 +1522,7 @@ void fillSlowIndexStructure(TBFile* file)
 
 			for(int k=0; k<2; k++)
 				for(int l = 1; l < 5; l++)
-					if((i != k) || (l != file->leadPiece[i]))
+					if(((i == k) && (l != file->leadPiece[i])) || ((i != k) && ( (l+4) != file->leadPiece[i])))
 					{
 						file->nSlowIndex[i][0] *= combinatorialCoefficients[file->materialKey[k][l]][64 - nPiecesPlaced];
 						nPiecesPlaced += file->materialKey[k][l];
@@ -1724,7 +1765,7 @@ void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSq
 			uint32_t pieceSquare = pop_lsb(&pieceSquares);
 			uint64_t occupancy = squareToSquareBB(square);
 			occupancy |= squareToSquareBB(pieceSquare);
-			blackKingSquares2 = blackKingSquares & ~ occupancy;
+			blackKingSquares2 = blackKingSquares & ~ (occupancy | kingAttacks[square]);
 			while(blackKingSquares2)
 			{
 				uint32_t square2 = pop_lsb(&blackKingSquares2);
@@ -1800,7 +1841,7 @@ void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSq
 			uint32_t pieceSquare = pop_lsb(&pieceSquares);
 			uint64_t occupancy = squareToSquareBB(square2);
 			occupancy |= squareToSquareBB(pieceSquare);
-			whiteKingSquares2 = whiteKingSquares &  ~ occupancy;
+			whiteKingSquares2 = whiteKingSquares &  ~ (occupancy | kingAttacks[square2]);
 			while(whiteKingSquares2)
 			{
 				uint32_t squareEncoding = ctz(pext(whiteKingSquares2, whiteKingLocation));

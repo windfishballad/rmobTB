@@ -47,21 +47,6 @@ void uciloop()
 			fflush(stdout);
 			*response='\0';
 		}
-		if(strStartsWith(str, "checkers"))
-		{
-			graphicBitboard(p.board.checkers, response);
-			printf("%s\n", response);
-			fflush(stdout);
-			*response='\0';
-		}
-		if(strStartsWith(str, "allPieces"))
-		{
-			graphicBitboard(p.board.allPieces[1] | p.board.allPieces[1], response);
-			printf("%s\n", response);
-			fflush(stdout);
-			*response='\0';
-
-		}
 
 		if(strStartsWith(str, "fen"))
 		{
@@ -71,14 +56,6 @@ void uciloop()
 
 		}
 
-		if(strStartsWith(str, "castlingRooks"))
-		{
-			graphicBitboard(p.board.castlingRooks, response);
-			printf("%s\n", response);
-			fflush(stdout);
-			*response='\0';
-
-		}
 
 		if(strStartsWith(str, "perft "))
 		{
@@ -176,20 +153,6 @@ void uciloop()
 		}
 
 
-		if(strStartsWith(str, "betweenBB"))
-		{
-
-			ptr = strtok(str, " ");
-			ptr = strtok(NULL, " ");
-			int square1 = atoi(ptr);
-			ptr = strtok(NULL, " ");
-			int square2 = atoi(ptr);
-			graphicBitboard(betweenBB[square1][square2], response);
-			printf("%s\n", response);
-			fflush(stdout);
-			*response = '\0';
-
-		}
 		if(strStartsWith(str, "printFen"))
 		{
 
@@ -285,7 +248,7 @@ void uciloop()
 						*response = '\0';
 					}
 				}
-				printf("%d files, %" PRIu64 " ram size; %" PRIu64 " size; %" PRIu64 " halfsize; %" PRIu64 " max ram size; %" PRIu64 " max size; %" PRIu64 " max half size\n", total, totalRamSize/1000000, totalSize/1000000, totalHalfSize/1000000, maxRamSize / 1000000, maxSize / 1000000, maxHalfSize / 1000000);
+				printf("%d files, %" PRIu64 " ram size\n %" PRIu64 " size\n %" PRIu64 " halfsize\n %" PRIu64 " max ram size\n %" PRIu64 " max size\n %" PRIu64 " max half size\n", total, totalRamSize, totalSize, totalHalfSize, maxRamSize, maxSize, maxHalfSize);
 				fflush(stdout);
 		}
 		if(strStartsWith(str, "printTBPattern2"))
@@ -304,7 +267,7 @@ void uciloop()
 						totalRamSize +=  ramSize;
 						maxRamSize = max(maxRamSize, ramSize);
 						printMaterialPattern(response, (*(pawnless[k-2]+j))->materialKey, (*(pawnless[k-2]+j))->sumOfRanks, (*(pawnless[k-2]+j))->sideToPlay);
-						printf("%s : %" PRIu64 "\n", response, ramSize / 1000000);
+						printf("%s : %" PRIu64 "\n", response, ramSize);
 						*response = '\0';
 					}
 					total+=totalPawnful[k-2];
@@ -314,11 +277,11 @@ void uciloop()
 						maxRamSize = max(maxRamSize, ramSize);
 						totalRamSize +=  ramSize;
 						printMaterialPattern(response, (*(pawnfuls[k-2]+j))->materialKey, (*(pawnfuls[k-2]+j))->sumOfRanks, (*(pawnfuls[k-2]+j))->sideToPlay);
-						printf("%s : %" PRIu64 "\n", response, ramSize / 1000000);
+						printf("%s : %" PRIu64 "\n", response, ramSize);
 						*response = '\0';
 					}
 				}
-				printf("%d files, %" PRIu64 " total ram size; %" PRIu64 " max ram size\n", total, totalRamSize/1000000, maxRamSize/1000000);
+				printf("%d files, %" PRIu64 " total ram size\n %" PRIu64 " max ram size\n", total, totalRamSize, maxRamSize);
 				fflush(stdout);
 		}
 		/*
@@ -400,10 +363,10 @@ void uciloop()
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
 			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
-			printf("Total indices: %" PRIu64 "\n", totalIndex / 1000000);
+			printf("Total indices: %" PRIu64 "\n", totalIndex);
 			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
-			printf("Max indices: %" PRIu64 "\n", maxIndex / 1000000);
-			printf("Max legal positions: %" PRIu64 "\n", maxLegal / 1000000);
+			printf("Max indices: %" PRIu64 "\n", maxIndex);
+			printf("Max legal positions: %" PRIu64 "\n", maxLegal);
 		}
 		if(strStartsWith(str, "countLegal2"))
 		{
@@ -430,7 +393,7 @@ void uciloop()
 					printf("Number of legal positions Black to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nLegal[1]);
 					uint64_t newLegal = (*(pawnlessFiles[k-2]+j))->nLegal[0]+(*(pawnlessFiles[k-2]+j))->nLegal[1];
 					totalLegal += newLegal;
-					maxLegal =  totalLegal > maxLegal ? totalLegal : maxLegal;
+					maxLegal =  newLegal > maxLegal ? newLegal : maxLegal;
 					fflush(stdout);
 				}
 				for(int j=0;j<totalPawnfulFiles[k-2];j++)
@@ -444,7 +407,7 @@ void uciloop()
 					printf("Number of legal positions Black to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->nLegal[1]);
 					uint64_t newLegal = (*(pawnfulFiles[k-2]+j))->nLegal[0]+(*(pawnfulFiles[k-2]+j))->nLegal[1];
 					totalLegal += newLegal;
-					maxLegal =  totalLegal > maxLegal ? totalLegal : maxLegal;
+					maxLegal =  newLegal > maxLegal ? newLegal : maxLegal;
 					fflush(stdout);
 				}
 			}
@@ -461,10 +424,10 @@ void uciloop()
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
 			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
-			printf("Total fast indices: %" PRIu64 "\n", totalFastIndex / 1000000);
+			printf("Total fast indices: %" PRIu64 "\n", totalFastIndex);
 			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
-			printf("Max indices: %" PRIu64 "\n", maxFastIndex / 1000000);
-			printf("Max legal positions: %" PRIu64 "\n", maxLegal / 1000000);
+			printf("Max indices: %" PRIu64 "\n", maxFastIndex);
+			printf("Max legal positions: %" PRIu64 "\n", maxLegal);
 		}
 		if(strStartsWith(str, "countLegal3"))
 		{
@@ -491,7 +454,7 @@ void uciloop()
 					printf("Number of legal positions Black to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nLegal[1]);
 					uint64_t newLegal = (*(pawnlessFiles[k-2]+j))->nLegal[0]+(*(pawnlessFiles[k-2]+j))->nLegal[1];
 					totalLegal += newLegal;
-					maxLegal =  totalLegal > maxLegal ? totalLegal : maxLegal;
+					maxLegal =  newLegal > maxLegal ? newLegal : maxLegal;
 					fflush(stdout);
 				}
 				for(int j=0;j<totalPawnfulFiles[k-2];j++)
@@ -505,7 +468,7 @@ void uciloop()
 					printf("Number of legal positions Black to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->nLegal[1]);
 					uint64_t newLegal = (*(pawnfulFiles[k-2]+j))->nLegal[0]+(*(pawnfulFiles[k-2]+j))->nLegal[1];
 					totalLegal += newLegal;
-					maxLegal =  totalLegal > maxLegal ? totalLegal : maxLegal;
+					maxLegal =  newLegal > maxLegal ? newLegal : maxLegal;
 					fflush(stdout);
 				}
 			}
@@ -522,10 +485,10 @@ void uciloop()
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
 			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
-			printf("Total fast indices: %" PRIu64 "\n", totalFastIndex / 1000000);
+			printf("Total fast indices: %" PRIu64 "\n", totalFastIndex);
 			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
-			printf("Max indices: %" PRIu64 "\n", maxFastIndex / 1000000);
-			printf("Max legal positions: %" PRIu64 "\n", maxLegal / 1000000);
+			printf("Max indices: %" PRIu64 "\n", maxFastIndex);
+			printf("Max legal positions: %" PRIu64 "\n", maxLegal);
 		}
 		if(strStartsWith(str, "special1"))
 		{
@@ -533,6 +496,10 @@ void uciloop()
 			ptr = strtok(NULL, " ");
 			uint8_t materialKey[2][5];
 			strToMaterialKey(ptr, materialKey);
+			//if(TBFiles[materialKeyIndex2(materialKey)]->pawnful)
+				//printf("%d %d\n", TBFiles[materialKeyIndex2(materialKey)]->kingPatternSize[0][3], TBFiles[materialKeyIndex2(materialKey)]->kingPatternSize[1][3]);
+			//else
+				//printf("%d %d\n", TBFiles[materialKeyIndex2(materialKey)]->kingPatternSize[0][0], TBFiles[materialKeyIndex2(materialKey)]->kingPatternSize[1][0]);
 			countLegalPositions2(TBFiles[materialKeyIndex2(materialKey)]);
 			printf("%" PRIu64 " legal positions\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0] + TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
 			//printf("%" PRIu64 " legal positions white to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0]);
