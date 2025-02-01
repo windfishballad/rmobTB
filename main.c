@@ -35,9 +35,6 @@ int main(int argc, char** argv) {
 
 	printf("Initialization complete\n");
 
-
-
-
 	uciloop();
 
 

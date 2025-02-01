@@ -251,9 +251,17 @@ uint64_t boardToIndexPawnful(Board* b, TBPattern* pattern, uint64_t (*boardToInd
 
 uint64_t boardToIndexPawnless(Board* b, TBPattern* pattern, uint64_t (*boardToIndexGeneric) (Board*, TBPattern*, int (*)(int)));
 
+uint64_t boardToSlowIndexPawnful(Board* b, TBFile* file, uint64_t (*boardToIndexGeneric) (Board*, TBFile*, int (*)(int)));
+
+uint64_t boardToSlowIndexPawnless(Board* b, TBFile* file, uint64_t (*boardToIndexGeneric) (Board*, TBFile*, int (*)(int)));
+
 int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe);
 
 int slowIndexToBoard(uint64_t index, Board* board, TBFile* file);
+
+uint64_t boardToIndex(Board* board, TBPattern* pattern, int (*symmetry)(int));
+
+uint64_t boardToSlowIndex(Board* board, TBFile* file, int (*symmetry)(int));
 
 void materialKeyIndexInverse(char* res, int index);
 
@@ -268,6 +276,7 @@ struct threadCountLegalPositionsArguments{
 	uint64_t nPositions;
 	TBPattern* pattern;
 	uint64_t nLegal;
+	uint64_t seed;
 };
 
 struct threadCountLegalPositions2Arguments{
@@ -275,6 +284,7 @@ struct threadCountLegalPositions2Arguments{
 	uint64_t nPositions;
 	TBFile* file;
 	uint64_t nLegal[2];
+	uint64_t seed;
 };
 
 void* threadCountLegalPositions(void* arg);
@@ -290,6 +300,10 @@ void fillKingPatterns();
 void fillKingPatterns2(int type, uint64_t whiteKingSquares, uint64_t blackKingSquares, uint64_t leadPieceSquares, uint32_t* tempKingPatterns[][6][2], uint32_t* tempKingPatternsInverse[][6][2], uint32_t otherKingPatternsSize[][6][5]);
 
 void fillPawnPatterns();
+
+uint64_t (*symmetryPawnful(int s))(uint64_t);
+
+uint64_t (*symmetryPawnless(int s))(uint64_t);
 
 
 

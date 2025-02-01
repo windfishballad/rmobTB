@@ -162,12 +162,12 @@ uint64_t checkersAfterMove(Board *b, Move *m);
 
 void inverseColors(Board* b, Board* newBoard);
 
-static inline uint64_t bbFlipVertically(uint64_t bb)
+static inline uint64_t bbFlipVertical(uint64_t bb)
 {
 	return __bswap_64(bb);
 }
 
-static inline uint64_t bbFlipDiagonally(uint64_t bb) //copied from chessprogramming wiki
+static inline uint64_t bbFlipDiag(uint64_t bb) //copied from chessprogramming wiki
 {
 	uint64_t res=bb;
 	uint64_t t;
@@ -183,7 +183,7 @@ static inline uint64_t bbFlipDiagonally(uint64_t bb) //copied from chessprogramm
 	return res;
 }
 
-static inline uint64_t bbFlipHorizontally(uint64_t bb) //copied from chessprogramming wiki
+static inline uint64_t bbFlipHorizontal(uint64_t bb) //copied from chessprogramming wiki
 {
 	uint64_t res=bb;
 	const uint64_t k1 = (uint64_t) 0x5555555555555555;
@@ -195,7 +195,7 @@ static inline uint64_t bbFlipHorizontally(uint64_t bb) //copied from chessprogra
 	return res;
 }
 
-static inline uint64_t bbFlipAntiDiagonally(uint64_t bb) //copied from chessprogramming wiki
+static inline uint64_t bbFlipAntiDiag(uint64_t bb) //copied from chessprogramming wiki
 {
 	uint64_t res=bb;
 	uint64_t t;
@@ -210,6 +210,12 @@ static inline uint64_t bbFlipAntiDiagonally(uint64_t bb) //copied from chessprog
 	res ^= t ^ (t>>9);
 	return res;
 }
+
+void applySymmetry(Board* b, int (*symmetry)(int));
+
+void applySymmetry2(Board* b, uint64_t (*symmetry2)(uint64_t));
+
+uint64_t applyBBSymmetry(uint64_t bb, int (*symmetry)(int));
 
 static inline int squareFlipVertical(int square)
 {
@@ -236,20 +242,42 @@ static inline int squareRotate90(int square)
 	return squareFlipAntiDiag(squareFlipVertical(square));
 }
 
+static inline uint64_t bbRotate90(uint64_t bb)
+{
+	return bbFlipAntiDiag(bbFlipVertical(bb));
+}
+
 static inline int squareRotate180(int square)
 {
 	return squareFlipHorizontal(squareFlipVertical(square));
 }
+
+static inline uint64_t bbRotate180(uint64_t bb)
+{
+	return bbFlipHorizontal(bbFlipVertical(bb));
+}
+
 
 static inline int squareRotate270(int square)
 {
 	return squareFlipHorizontal(squareFlipDiag(square));
 }
 
+static inline uint64_t bbRotate270(uint64_t bb)
+{
+	return bbFlipHorizontal(bbFlipDiag(bb));
+}
+
 static inline int squareIdentity(int square)
 {
 	return square;
 }
+
+static inline uint64_t bbIdentity(uint64_t bb)
+{
+	return bb;
+}
+
 static inline int cardinality(Board* b)
 {
 	return popcnt(b->allPieces[0]) + popcnt(b->allPieces[1]);

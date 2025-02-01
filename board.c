@@ -1051,12 +1051,12 @@ void inverseColors(Board* b, Board* newBoard)
 	newBoard->us = 1 - b->us;
 	for(int i=0;i<2;i++)
 	{
-		newBoard->allPieces[i] = bbFlipVertically(b->allPieces[1-i]);
+		newBoard->allPieces[i] = bbFlipVertical(b->allPieces[1-i]);
 		for(int j=0;j<6;j++)
-			newBoard->pieces[j][i] = bbFlipVertically(b->pieces[j][1-i]);
+			newBoard->pieces[j][i] = bbFlipVertical(b->pieces[j][1-i]);
 	}
-	newBoard->checkers = bbFlipVertically(b->checkers);
-	newBoard->castlingRooks = bbFlipVertically(b->castlingRooks);
+	newBoard->checkers = bbFlipVertical(b->checkers);
+	newBoard->castlingRooks = bbFlipVertical(b->castlingRooks);
 }
 
 int checkLegal(Board* board)
@@ -1101,4 +1101,38 @@ int checkExtra(Board* board)
 		return 0;
 
 	return 1;
+}
+
+void applySymmetry(Board* b, int (*symmetry)(int))
+{
+	for(int i=0; i < 2; i++)
+		for(int j = 0; j < 6; j++)
+		{
+			b->pieces[j][i] = applyBBSymmetry(b->pieces[j][i], symmetry);
+			b->allPieces[i] = applyBBSymmetry(b->pieces[j][i], symmetry);
+		}
+
+	b->checkers = applyBBSymmetry(b->checkers, symmetry);
+}
+
+void applySymmetry2(Board* b, uint64_t (*symmetry)(uint64_t))
+{
+	for(int i=0; i < 2; i++)
+		for(int j = 0; j < 6; j++)
+		{
+			b->pieces[j][i] = symmetry(b->pieces[j][i]);
+			b->allPieces[i] = symmetry(b->pieces[j][i]);
+		}
+
+	b->checkers = symmetry(b->checkers);
+}
+
+uint64_t applyBBSymmetry(uint64_t bb, int (*symmetry)(int))
+{
+	uint64_t res = 0;
+
+	while(bb)
+		res |= squareToSquareBB(symmetry(pop_lsb(&bb)));
+
+	return res;
 }

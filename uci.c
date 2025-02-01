@@ -284,26 +284,6 @@ void uciloop()
 				printf("%d files, %" PRIu64 " total ram size\n %" PRIu64 " max ram size\n", total, totalRamSize, maxRamSize);
 				fflush(stdout);
 		}
-		/*
-		if(strStartsWith(str, "testIndex"))
-		{
-			graphicBoard(&p.board, response);
-			printf("%s\n", response);
-			int TBkey = TBKey(&p.board);
-			uint64_t index = boardToIndexPawnless(&p.board, TBPatterns[TBkey], boardToIndexPawnlessGeneric);
-			materialKeyIndexInverse(response, TBkey);
-			printf("Pattern : %d is %s\n", TBkey, response);
-			printMaterialPattern(response, TBPatterns[TBkey]->materialKey, TBPatterns[TBkey]->sumOfRanks, TBPatterns[TBkey]->sideToPlay);
-			printf("Pattern : %d is %s\n", TBkey, response);
-			printf("Index : %"  PRIu64 "\n\n", index);
-			printf("White king index : %" PRIu64 "\n\n", index&15);
-			Board newBoard;
-			indexToBoard(index, &newBoard, TBPatterns[TBkey], 0);
-			graphicBoard(&newBoard, response);
-			printf("%s\n", response);
-
-		}
-		*/
 		if(strStartsWith(str, "setoption name Threads value "))
 		{
 				nThreads = atoi(str + strlen("setoption name Threads value "));
@@ -384,7 +364,7 @@ void uciloop()
 				printf("Cardinality %d - total pawnless %d - total pawnful %d\n", k, totalPawnlessFiles[k-2], totalPawnfulFiles[k-2]);
 				for(int j=0;j<totalPawnlessFiles[k-2];j++)
 				{
-					printf("Working on pattern : %s\n", (*(pawnlessFiles[k-2]+j))->pattern);
+					printf("Working on pattern : %s; lead piece2 : %d - %d \n", (*(pawnlessFiles[k-2]+j))->pattern, (*(pawnlessFiles[k-2]+j))->leadPiece[0], (*(pawnlessFiles[k-2]+j))->leadPiece[1]);
 					printf("Number of indices in RAM: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nFastIndex);
 					totalFastIndex += (*(pawnlessFiles[k-2]+j))->nFastIndex;
 					maxFastIndex = (*(pawnlessFiles[k-2]+j))->nFastIndex > maxFastIndex ? (*(pawnlessFiles[k-2]+j))->nFastIndex : maxFastIndex;
@@ -396,6 +376,7 @@ void uciloop()
 					maxLegal =  newLegal > maxLegal ? newLegal : maxLegal;
 					fflush(stdout);
 				}
+
 				for(int j=0;j<totalPawnfulFiles[k-2];j++)
 				{
 					printf("Working on pattern : %s\n", (*(pawnfulFiles[k-2]+j))->pattern);
@@ -410,6 +391,7 @@ void uciloop()
 					maxLegal =  newLegal > maxLegal ? newLegal : maxLegal;
 					fflush(stdout);
 				}
+
 			}
 
 			gettimeofday(&time, NULL);
@@ -542,6 +524,37 @@ void uciloop()
 
 			printf("%d ; % d\n", score2.rMob, score2.dto);
 		}
+		if(strStartsWith(str, "testBoardToIndex"))
+		{
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+
+			int sym = atoi(ptr);
+
+			TBPattern pattern;
+			materialPattern(&pattern, &(p.board));
+			pattern.sideToPlay = p.board.us;
+			completeTBPattern(&pattern);
+			printf("%s\n", pattern.pattern);
+
+			Position p2;
+			memcpy(&p2.board, &p.board, sizeof(Board));
+			uint64_t initialIndex = pattern.pawnful ? boardToIndexPawnful(&(p.board), &pattern, boardToIndex) : boardToIndexPawnless(&(p.board), &pattern, boardToIndex);
+			graphicBoard(&(p.board), response);
+			printf("%s\n", response);
+			applySymmetry2(&(p2.board), pattern.pawnful ? symmetryPawnful(sym) : symmetryPawnless(sym));
+			graphicBoard(&(p2.board), response);
+			printf("%s\n", response);
+			uint64_t newIndex = pattern.pawnful ? boardToIndexPawnful(&(p2.board), &pattern, boardToIndex) : boardToIndexPawnless(&(p2.board), &pattern, boardToIndex);
+
+
+			indexToBoard(initialIndex, &(p2.board), &pattern, 1);
+			graphicBoard(&(p2.board), response);
+			printf("%s\n", response);
+
+			printf("%" PRIu64 " ; %" PRIu64 "\n", initialIndex, newIndex);
+		}
+
 
 	}
 

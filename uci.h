@@ -32,4 +32,8 @@ inline int strContains(char *str, char *key) {
     return strstr(str, key) != NULL;
 }
 
+//Public domain PNRG by Sebastiano Vigna
+
+
+
 #endif /* UCI_H_ */

@@ -59,5 +59,11 @@ inline int compare(const void* a, const void* b)
 
 int sumsTo(int k, int n, int N, int offset, uint8_t* res);
 
+inline uint64_t rand64(uint64_t s) {
+
+        s ^= s >> 12, s ^= s << 25, s ^= s >> 27;
+        return s * 2685821657736338717LL;
+}
+
 
 #endif /* TYPES_H_ */
