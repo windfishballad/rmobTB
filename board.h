@@ -287,4 +287,44 @@ int checkExtra(Board* b);
 
 int checkLegal(Board* b);
 
+static inline int isEqual(Board* b, Board* b2)
+{
+	if(b->us != b2->us)
+		return 0;
+	if(b->checkers != b2->checkers)
+			return 0;
+
+	if(b->epSquare != b2->epSquare)
+				return 0;
+
+	if(b->castlingRooks!= b2->castlingRooks)
+					return 0;
+
+	for(int i=0; i < 2; i++)
+	{
+		if(b->allPieces[i] != b2->allPieces[i])
+			return 0;
+		for(int j=0; j<6; j++)
+			if(b->pieces[j][i] != b2->pieces[j][i])
+				return 0;
+	}
+
+	return 1;
+
+}
+
+
+static inline void copyBoard(Board* b, Board* b2)
+{
+	b2->us = b->us;
+	b2->checkers = b->checkers;
+	b2->epSquare = b->epSquare;
+	for(int i=0; i<2; i++)
+	{
+		b2->allPieces[i] = b->allPieces[i];
+		for(int j=0; j<6; j++)
+			b2->pieces[j][i] = b->pieces[j][i];
+	}
+}
+
 #endif /* BOARD_H_ */

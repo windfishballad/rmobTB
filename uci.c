@@ -364,7 +364,7 @@ void uciloop()
 				printf("Cardinality %d - total pawnless %d - total pawnful %d\n", k, totalPawnlessFiles[k-2], totalPawnfulFiles[k-2]);
 				for(int j=0;j<totalPawnlessFiles[k-2];j++)
 				{
-					printf("Working on pattern : %s; lead piece2 : %d - %d \n", (*(pawnlessFiles[k-2]+j))->pattern, (*(pawnlessFiles[k-2]+j))->leadPiece[0], (*(pawnlessFiles[k-2]+j))->leadPiece[1]);
+					printf("Working on pattern : %s\n", (*(pawnlessFiles[k-2]+j))->pattern);
 					printf("Number of indices in RAM: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nFastIndex);
 					totalFastIndex += (*(pawnlessFiles[k-2]+j))->nFastIndex;
 					maxFastIndex = (*(pawnlessFiles[k-2]+j))->nFastIndex > maxFastIndex ? (*(pawnlessFiles[k-2]+j))->nFastIndex : maxFastIndex;
@@ -422,7 +422,7 @@ void uciloop()
 			gettimeofday(&time, NULL);
 			int64_t now = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
 
-			for(int k=2; k<=n;k++)
+			for(int k=n; k<=n;k++)
 			{
 				printf("Cardinality %d - total pawnless %d - total pawnful %d\n", k, totalPawnlessFiles[k-2], totalPawnfulFiles[k-2]);
 				for(int j=0;j<totalPawnlessFiles[k-2];j++)
@@ -472,29 +472,13 @@ void uciloop()
 			printf("Max indices: %" PRIu64 "\n", maxFastIndex);
 			printf("Max legal positions: %" PRIu64 "\n", maxLegal);
 		}
-		if(strStartsWith(str, "special1"))
-		{
-			ptr = strtok(str, " ");
-			ptr = strtok(NULL, " ");
-			uint8_t materialKey[2][5];
-			strToMaterialKey(ptr, materialKey);
-			//if(TBFiles[materialKeyIndex2(materialKey)]->pawnful)
-				//printf("%d %d\n", TBFiles[materialKeyIndex2(materialKey)]->kingPatternSize[0][3], TBFiles[materialKeyIndex2(materialKey)]->kingPatternSize[1][3]);
-			//else
-				//printf("%d %d\n", TBFiles[materialKeyIndex2(materialKey)]->kingPatternSize[0][0], TBFiles[materialKeyIndex2(materialKey)]->kingPatternSize[1][0]);
-			countLegalPositions2(TBFiles[materialKeyIndex2(materialKey)]);
-			printf("%" PRIu64 " legal positions\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0] + TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
-			//printf("%" PRIu64 " legal positions white to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0]);
-			//printf("%" PRIu64 " legal positions black to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
-			fflush(stdout);
-		}
 		if(strStartsWith(str, "special2"))
 		{
 			ptr = strtok(str, " ");
 			ptr = strtok(NULL, " ");
 			uint8_t materialKey[2][5];
 			strToMaterialKey(ptr, materialKey);
-			countLegalPositions3(TBFiles[materialKeyIndex2(materialKey)]);
+			countLegalPositions2(TBFiles[materialKeyIndex2(materialKey)]);
 			printf("%" PRIu64 " legal positions\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0] + TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
 			//printf("%" PRIu64 " legal positions white to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0]);
 			//printf("%" PRIu64 " legal positions black to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
@@ -524,38 +508,6 @@ void uciloop()
 
 			printf("%d ; % d\n", score2.rMob, score2.dto);
 		}
-		if(strStartsWith(str, "testBoardToIndex"))
-		{
-			ptr = strtok(str, " ");
-			ptr = strtok(NULL, " ");
-
-			int sym = atoi(ptr);
-
-			TBPattern pattern;
-			materialPattern(&pattern, &(p.board));
-			pattern.sideToPlay = p.board.us;
-			completeTBPattern(&pattern);
-			printf("%s\n", pattern.pattern);
-
-			Position p2;
-			memcpy(&p2.board, &p.board, sizeof(Board));
-			uint64_t initialIndex = pattern.pawnful ? boardToIndexPawnful(&(p.board), &pattern, boardToIndex) : boardToIndexPawnless(&(p.board), &pattern, boardToIndex);
-			graphicBoard(&(p.board), response);
-			printf("%s\n", response);
-			applySymmetry2(&(p2.board), pattern.pawnful ? symmetryPawnful(sym) : symmetryPawnless(sym));
-			graphicBoard(&(p2.board), response);
-			printf("%s\n", response);
-			uint64_t newIndex = pattern.pawnful ? boardToIndexPawnful(&(p2.board), &pattern, boardToIndex) : boardToIndexPawnless(&(p2.board), &pattern, boardToIndex);
-
-
-			indexToBoard(initialIndex, &(p2.board), &pattern, 1);
-			graphicBoard(&(p2.board), response);
-			printf("%s\n", response);
-
-			printf("%" PRIu64 " ; %" PRIu64 "\n", initialIndex, newIndex);
-		}
-
-
 	}
 
 }

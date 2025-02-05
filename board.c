@@ -789,6 +789,7 @@ int parseRMob(char* rMob)
 {
 	int sign = (*rMob == '-') ? -1 : 1;
 
+
 	strtok(rMob, "g");
 
 	int objective = atoi(strtok(NULL, "."));
@@ -1025,7 +1026,7 @@ int isBoardConsistent(Board* b)
 
 void graphicBitboard(uint64_t bitboard, char* res)
 {
-	strcpy(res, "x x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\n\n");
+	strcpy(res, "x x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\nx x x x x x x x\n\n\0");
 	uint64_t b = bitboard;
 	while(b)
 	{
@@ -1100,17 +1101,21 @@ int checkExtra(Board* board)
 	if(popcnt(checkers&bishopAttacks[kingSquare][pext(occupation, bishopMasks[kingSquare])]) > 1)
 		return 0;
 
+
 	return 1;
 }
 
 void applySymmetry(Board* b, int (*symmetry)(int))
 {
 	for(int i=0; i < 2; i++)
+	{
 		for(int j = 0; j < 6; j++)
 		{
 			b->pieces[j][i] = applyBBSymmetry(b->pieces[j][i], symmetry);
-			b->allPieces[i] = applyBBSymmetry(b->pieces[j][i], symmetry);
 		}
+		b->allPieces[i] = applyBBSymmetry(b->allPieces[i], symmetry);
+	}
+
 
 	b->checkers = applyBBSymmetry(b->checkers, symmetry);
 }
@@ -1118,11 +1123,13 @@ void applySymmetry(Board* b, int (*symmetry)(int))
 void applySymmetry2(Board* b, uint64_t (*symmetry)(uint64_t))
 {
 	for(int i=0; i < 2; i++)
+	{
 		for(int j = 0; j < 6; j++)
 		{
 			b->pieces[j][i] = symmetry(b->pieces[j][i]);
-			b->allPieces[i] = symmetry(b->pieces[j][i]);
 		}
+		b->allPieces[i] = symmetry(b->allPieces[i]);
+	}
 
 	b->checkers = symmetry(b->checkers);
 }

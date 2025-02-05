@@ -51,6 +51,26 @@ int generate2(Board* b, Move* move)
 	return count;
 }
 
+int generate_resets(Board* b, Move* move)
+{
+	int count=0;
+	Move* m=move;
+
+	int incremental = generate_captures(b, m);
+	count+=incremental;
+	m+=incremental;
+
+	incremental = generate_promotions(b, m);
+	count+=incremental;
+	m+=incremental;
+
+	incremental = generate_pawn_moves(b, m);
+	count+=incremental;
+	m+=incremental;
+
+	return count;
+}
+
 int generate_promotions(Board* b, Move* move)
 {
 	int count=0;

@@ -18,6 +18,8 @@
 #include "uci.h"
 #include "tb.h"
 #include "types.h"
+#include "movegen.h"
+#include "temp.h"
 
 const char mapping[6] = {'K', 'P', 'N', 'B', 'R', 'Q'};
 
@@ -53,7 +55,7 @@ uint32_t* kingPatternsInverse[2][6][2];
 uint32_t kingPatternsSize[2][6][5]; //cumulative per occupation of the pawn region
 uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fast indices
 
-int nThreads=15;
+int nThreads=30;
 
 int inverseMapping[256];
 
@@ -349,40 +351,7 @@ void initCombinatorialsProbeOnly(int inverseOnly)
 
 
 
-void materialPattern(TBPattern* res , Board* b)
-{
-	res->pawnful = (popcnt(b->pieces[1][0] | b->pieces[1][1]));
-	res->cardinality = popcnt(b->allPieces[0] | b->allPieces[1]);
-	res->blackCardinality = popcnt(b->allPieces[1]);
-	res->sumOfRanks = -1;
-	res->symmetric = 1;
-	res->sideToPlay = b->us;
-
-	for(int i=0; i<2; i++)
-	{
-		for(int j=4; j>=0;j--)
-		{
-			res->materialKey[i][j] = (char) popcnt(b->pieces[j+1][i]);
-		}
-	}
-	if(res->pawnful)
-		for(int i=0; i<2; i++)
-			for(int k=0;k<6;k++)
-				res->sumOfRanks += (char) popcnt(b->pieces[1][i] & RANK_BB[k+1]);
-
-
-	printMaterialPattern(res->pattern, res->materialKey, res->sumOfRanks, res->sideToPlay);
-	for(int i=0; i<5; i++)
-	{
-		if(res->materialKey[0][i] != res->materialKey[1][i])
-		{
-			res->symmetric = 0;
-			return;
-		}
-	}
-}
-
-int TBKey(Board* b)
+int TBKey(Board* b, int* flip)
 {
 	uint8_t materialKey[2][5];
 	uint8_t sumOfRanks = -1;
@@ -394,11 +363,34 @@ int TBKey(Board* b)
 		}
 	}
 	if(materialKey[0][0] + materialKey[1][0])
-		for(int i=0; i<2; i++)
-			for(int k=0;k<6;k++)
-				sumOfRanks += (char) popcnt(b->pieces[1][i] & RANK_BB[k+1]);
+	{
+		sumOfRanks = 0;
+		for(int k=1;k<7; k++)
+		{
+				sumOfRanks += (uint8_t) ((k-1) * popcnt(b->pieces[1][0] & RANK_BB[k]));
+				sumOfRanks += (uint8_t) ((6 - k) * popcnt(b->pieces[1][1] & RANK_BB[k]));
+		}
+	}
 
-	return materialKeyIndex(materialKey, sumOfRanks, b->us);
+	if(isSymmetric(materialKey))
+	{
+		*flip = b->us;
+		return materialKeyIndex(materialKey, sumOfRanks, 0);
+	}
+
+	if(strongerOrEqual(materialKey[0],materialKey[1]))
+	{
+		*flip = 0;
+		return materialKeyIndex(materialKey, sumOfRanks, b->us);
+	}
+
+	*flip = 1;
+
+	uint8_t newMaterialKey[2][5];
+	memcpy(newMaterialKey[0],materialKey[1], 5*sizeof(uint8_t));
+	memcpy(newMaterialKey[1], materialKey[0], 5*sizeof(uint8_t));
+	return materialKeyIndex(newMaterialKey, sumOfRanks, 1 - b->us);
+
 }
 
 int FileKey(Board* b)
@@ -482,6 +474,7 @@ int materialKeyIndex(const uint8_t materialKey[2][5], int8_t sumOfRanks, uint8_t
 	return res;
 }
 
+
 int materialKeyIndex2(const uint8_t materialKey[2][5])
 {
 	int res=0;
@@ -564,7 +557,6 @@ void completeTBPattern(TBPattern* res)
 	res->nIndex = fileSize(res);
 
 
-
 	res->kingPatternIndex = kingPatterns[res->pawnful ? 1 : 0][min(5,res->leadPiece)][res->sideToPlay];
 	res->inverseKingPatternIndex = kingPatternsInverse[res->pawnful ? 1 : 0][min(5,res->leadPiece)][res->sideToPlay];
 
@@ -612,7 +604,7 @@ void completeTBFile(TBFile* res)
 					res->leadPiece[i]=priority[j] + (k ? 0 : 4);
 			}
 		res->kingPatternIndex[i] = kingPatterns[res->pawnful ? 1 : 0][min(5,res->leadPiece[i])][i];
-		res->inverseKingPatternIndex[i] = kingPatterns[res->pawnful ? 1 : 0][min(5,res->leadPiece[i])][i];
+		res->inverseKingPatternIndex[i] = kingPatternsInverse[res->pawnful ? 1 : 0][min(5,res->leadPiece[i])][i];
 		if(res->pawnful)
 			for(int j=0; j<5; j++)
 				res->kingPatternSize[i][j] = kingPatternsSize[1][min(5,res->leadPiece[i])][j+1]-kingPatternsSize[1][min(5,res->leadPiece[i])][j];
@@ -704,6 +696,8 @@ uint64_t fileSize(TBPattern* pattern)
 
 uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*boardToIndexGeneric) (Board*, TBPattern*, int (*)(int)))
 {
+	int leadPiece = pattern->leadPiece;
+
 	if(board->pieces[0][0] & FIRST_OCTANT)
 		return boardToIndexGeneric(board, pattern, squareIdentity);
 	if(board->pieces[0][0] & SECOND_OCTANT)
@@ -727,9 +721,9 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 			return boardToIndexGeneric(board, pattern, squareFlipAntiDiag);
 		else
 		{
-			if(pattern->leadPiece)
+			if(leadPiece)
 			{
-				uint64_t piece = pattern->leadPiece < 5 ? board->pieces[pattern->leadPiece+1][board->us] : board->pieces[pattern->leadPiece-3][1-board->us];
+				uint64_t piece = leadPiece < 5 ? board->pieces[leadPiece+1][board->us] : board->pieces[leadPiece-3][1-board->us];
 				if(piece & SHALLOW_DOWNLEFT_TRIANGLE)
 					return boardToIndexGeneric(board, pattern, squareFlipAntiDiag);
 				else if(piece & SHALLOW_UPRIGHT_TRIANGLE)
@@ -738,14 +732,14 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 			for(int i=0; i<2; i++)
 				for(int j=2;j<6;j++)
 				{
-					uint64_t upperRightPieces = board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE);
+					uint64_t upperRightPieces = applyBBSymmetry(board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE), squareFlipAntiDiag);;
 					uint64_t lowerLeftPieces = board->pieces[j][i] & (SHALLOW_DOWNLEFT_TRIANGLE);
 					while(lowerLeftPieces)
 					{
 						if(!upperRightPieces)
 							return boardToIndexGeneric(board, pattern, squareFlipAntiDiag);
 						int square = pop_lsb(&lowerLeftPieces);
-						int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+						int visAvis = pop_lsb(&upperRightPieces);
 						if(square < visAvis)
 							return boardToIndexGeneric(board, pattern, squareFlipAntiDiag);
 						if(square > visAvis)
@@ -767,9 +761,9 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 			return boardToIndexGeneric(board, pattern, squareRotate90);
 		else
 		{
-			if(pattern->leadPiece)
+			if(leadPiece)
 			{
-				uint64_t piece = pattern->leadPiece < 5 ? board->pieces[pattern->leadPiece+1][board->us] : board->pieces[pattern->leadPiece-3][1-board->us];
+				uint64_t piece = leadPiece < 5 ? board->pieces[leadPiece+1][board->us] : board->pieces[leadPiece-3][1-board->us];
 				if(piece & SHALLOW_DOWNRIGHT_TRIANGLE)
 					return boardToIndexGeneric(board, pattern, squareFlipVertical);
 				else if(piece & SHALLOW_UPLEFT_TRIANGLE)
@@ -779,14 +773,14 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 				for(int j=2;j<6;j++)
 				{
 					uint64_t bb = applyBBSymmetry(board->pieces[j][i], squareFlipVertical);
-					uint64_t upperRightPieces = bb & (SHALLOW_UPRIGHT_TRIANGLE);
+					uint64_t upperRightPieces = applyBBSymmetry(bb & (SHALLOW_UPRIGHT_TRIANGLE), squareFlipAntiDiag);
 					uint64_t lowerLeftPieces = bb & (SHALLOW_DOWNLEFT_TRIANGLE);
 					while(lowerLeftPieces)
 					{
 						if(!upperRightPieces)
 							return boardToIndexGeneric(board, pattern, squareRotate90);
 						int square = pop_lsb(&lowerLeftPieces);
-						int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+						int visAvis = pop_lsb(&upperRightPieces);
 						if(square < visAvis)
 							return boardToIndexGeneric(board, pattern, squareRotate90);
 						if(square > visAvis)
@@ -807,9 +801,9 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 			return boardToIndexGeneric(board, pattern, squareRotate180);
 		else
 		{
-			if(pattern->leadPiece)
+			if(leadPiece)
 			{
-				uint64_t piece = pattern->leadPiece < 5 ? board->pieces[pattern->leadPiece+1][board->us] : board->pieces[pattern->leadPiece-3][1-board->us];
+				uint64_t piece = leadPiece < 5 ? board->pieces[leadPiece+1][board->us] : board->pieces[leadPiece-3][1-board->us];
 				if(piece & SHALLOW_UPRIGHT_TRIANGLE)
 					return boardToIndexGeneric(board, pattern, squareFlipDiag);
 				else if(piece & SHALLOW_DOWNLEFT_TRIANGLE)
@@ -819,14 +813,14 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 				for(int j=2;j<6;j++)
 				{
 					uint64_t bb = applyBBSymmetry(board->pieces[j][i], squareFlipDiag);
-					uint64_t upperRightPieces = bb & (SHALLOW_UPRIGHT_TRIANGLE);
+					uint64_t upperRightPieces = applyBBSymmetry(bb & (SHALLOW_UPRIGHT_TRIANGLE), squareFlipAntiDiag);
 					uint64_t lowerLeftPieces = bb & (SHALLOW_DOWNLEFT_TRIANGLE);
 					while(lowerLeftPieces)
 					{
 						if(!upperRightPieces)
 							return boardToIndexGeneric(board, pattern, squareRotate180);
 						int square = pop_lsb(&lowerLeftPieces);
-						int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+						int visAvis = pop_lsb(&upperRightPieces);
 						if(square < visAvis)
 							return boardToIndexGeneric(board, pattern, squareRotate180);
 						if(square > visAvis)
@@ -847,9 +841,9 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 			return boardToIndexGeneric(board, pattern, squareRotate270);
 		else
 		{
-			if(pattern->leadPiece)
+			if(leadPiece)
 			{
-				uint64_t piece = pattern->leadPiece < 5 ? board->pieces[pattern->leadPiece+1][board->us] : board->pieces[pattern->leadPiece-3][1-board->us];
+				uint64_t piece = leadPiece < 5 ? board->pieces[leadPiece+1][board->us] : board->pieces[leadPiece-3][1-board->us];
 				if(piece & SHALLOW_UPLEFT_TRIANGLE)
 					return boardToIndexGeneric(board, pattern, squareFlipHorizontal);
 				else if(piece & SHALLOW_DOWNRIGHT_TRIANGLE)
@@ -859,14 +853,14 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 				for(int j=2;j<6;j++)
 				{
 					uint64_t bb = applyBBSymmetry(board->pieces[j][i], squareFlipHorizontal);
-					uint64_t upperRightPieces = bb & (SHALLOW_UPRIGHT_TRIANGLE);
+					uint64_t upperRightPieces = applyBBSymmetry(bb & (SHALLOW_UPRIGHT_TRIANGLE), squareFlipAntiDiag);
 					uint64_t lowerLeftPieces = bb & (SHALLOW_DOWNLEFT_TRIANGLE);
 					while(lowerLeftPieces)
 					{
 						if(!upperRightPieces)
 							return boardToIndexGeneric(board, pattern, squareRotate270);
 						int square = pop_lsb(&lowerLeftPieces);
-						int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+						int visAvis = pop_lsb(&upperRightPieces);
 						if(square < visAvis)
 							return boardToIndexGeneric(board, pattern, squareRotate270);
 						if(square > visAvis)
@@ -885,12 +879,206 @@ uint64_t boardToIndexPawnless(Board* board, TBPattern* pattern, uint64_t (*board
 
 }
 
+uint64_t boardToSlowIndexPawnless(Board* board, TBFile* file, uint64_t (*boardToIndexGeneric) (Board*, TBFile*, int (*)(int)))
+{
+	int leadPiece = file->leadPiece[board->us];
+
+	if(board->pieces[0][0] & FIRST_OCTANT)
+		return boardToIndexGeneric(board, file, squareIdentity);
+	if(board->pieces[0][0] & SECOND_OCTANT)
+		return boardToIndexGeneric(board, file, squareFlipAntiDiag);
+	if(board->pieces[0][0] & THIRD_OCTANT)
+			return boardToIndexGeneric(board, file, squareRotate90);
+	if(board->pieces[0][0] & FOURTH_OCTANT)
+				return boardToIndexGeneric(board, file, squareFlipVertical);
+	if(board->pieces[0][0] & FIFTH_OCTANT)
+					return boardToIndexGeneric(board, file, squareRotate180);
+	if(board->pieces[0][0] & SIXTH_OCTANT)
+						return boardToIndexGeneric(board, file, squareFlipDiag);
+	if(board->pieces[0][0] & SEVENTH_OCTANT)
+							return boardToIndexGeneric(board, file, squareRotate270);
+
+	if(board->pieces[0][0] & FIRST_RAY)
+	{
+		if(board->pieces[0][1] & SHALLOW_UPRIGHT_TRIANGLE)
+			return boardToIndexGeneric(board, file, squareIdentity);
+		else if(board->pieces[0][1] & SHALLOW_DOWNLEFT_TRIANGLE)
+			return boardToIndexGeneric(board, file, squareFlipAntiDiag);
+		else
+		{
+			if(leadPiece)
+			{
+				uint64_t piece = leadPiece < 5 ? board->pieces[leadPiece+1][board->us] : board->pieces[leadPiece-3][1-board->us];
+				if(piece & SHALLOW_DOWNLEFT_TRIANGLE)
+					return boardToIndexGeneric(board, file, squareFlipAntiDiag);
+				else if(piece & SHALLOW_UPRIGHT_TRIANGLE)
+					return boardToIndexGeneric(board, file, squareIdentity);
+			}
+			for(int i=0; i<2; i++)
+				for(int j=2;j<6;j++)
+				{
+					uint64_t upperRightPieces = applyBBSymmetry(board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE), squareFlipAntiDiag);
+					uint64_t lowerLeftPieces = board->pieces[j][i] & (SHALLOW_DOWNLEFT_TRIANGLE);
+					while(lowerLeftPieces)
+					{
+						if(!upperRightPieces)
+							return boardToIndexGeneric(board, file, squareFlipAntiDiag);
+						int square = pop_lsb(&lowerLeftPieces);
+						int visAvis = pop_lsb(&upperRightPieces);
+						if(square < visAvis)
+							return boardToIndexGeneric(board, file, squareFlipAntiDiag);
+						if(square > visAvis)
+							return boardToIndexGeneric(board, file, squareIdentity);
+					}
+					if(upperRightPieces)
+						return boardToIndexGeneric(board, file, squareIdentity);
+				}
+			return boardToIndexGeneric(board, file, squareIdentity);
+		}
+
+	}
+
+	if(board->pieces[0][0] & SECOND_RAY)
+	{
+		if(board->pieces[0][1] & SHALLOW_DOWNRIGHT_TRIANGLE)
+			return boardToIndexGeneric(board, file, squareFlipVertical);
+		else if(board->pieces[0][1] & SHALLOW_UPLEFT_TRIANGLE)
+			return boardToIndexGeneric(board, file, squareRotate90);
+		else
+		{
+			if(leadPiece)
+			{
+				uint64_t piece = leadPiece < 5 ? board->pieces[leadPiece+1][board->us] : board->pieces[leadPiece-3][1-board->us];
+				if(piece & SHALLOW_DOWNRIGHT_TRIANGLE)
+					return boardToIndexGeneric(board, file, squareFlipVertical);
+				else if(piece & SHALLOW_UPLEFT_TRIANGLE)
+					return boardToIndexGeneric(board, file, squareRotate90);
+			}
+			for(int i=0; i<2; i++)
+				for(int j=2;j<6;j++)
+				{
+					uint64_t bb = applyBBSymmetry(board->pieces[j][i], squareFlipVertical);
+					uint64_t upperRightPieces = applyBBSymmetry(bb & (SHALLOW_UPRIGHT_TRIANGLE), squareFlipAntiDiag);
+					uint64_t lowerLeftPieces = bb & (SHALLOW_DOWNLEFT_TRIANGLE);
+					while(lowerLeftPieces)
+					{
+						if(!upperRightPieces)
+							return boardToIndexGeneric(board, file, squareRotate90);
+						int square = pop_lsb(&lowerLeftPieces);
+						int visAvis = pop_lsb(&upperRightPieces);
+						if(square < visAvis)
+							return boardToIndexGeneric(board, file, squareRotate90);
+						if(square > visAvis)
+							return boardToIndexGeneric(board, file, squareFlipVertical);
+					}
+					if(upperRightPieces)
+						return boardToIndexGeneric(board, file, squareFlipVertical);
+				}
+			return boardToIndexGeneric(board, file, squareFlipVertical);
+		}
+	}
+
+	if(board->pieces[0][0] & THIRD_RAY)
+	{
+		if(board->pieces[0][1] & SHALLOW_UPRIGHT_TRIANGLE)
+			return boardToIndexGeneric(board, file, squareFlipDiag);
+		else if(board->pieces[0][1] & SHALLOW_DOWNLEFT_TRIANGLE)
+			return boardToIndexGeneric(board, file, squareRotate180);
+		else
+		{
+			if(leadPiece)
+			{
+				uint64_t piece = leadPiece < 5 ? board->pieces[leadPiece+1][board->us] : board->pieces[leadPiece-3][1-board->us];
+				if(piece & SHALLOW_UPRIGHT_TRIANGLE)
+					return boardToIndexGeneric(board, file, squareFlipDiag);
+				else if(piece & SHALLOW_DOWNLEFT_TRIANGLE)
+					return boardToIndexGeneric(board, file, squareRotate180);
+			}
+			for(int i=0; i<2; i++)
+				for(int j=2;j<6;j++)
+				{
+					uint64_t bb = applyBBSymmetry(board->pieces[j][i], squareFlipDiag);
+					uint64_t upperRightPieces = applyBBSymmetry(bb & (SHALLOW_UPRIGHT_TRIANGLE), squareFlipAntiDiag);
+					uint64_t lowerLeftPieces = bb & (SHALLOW_DOWNLEFT_TRIANGLE);
+					while(lowerLeftPieces)
+					{
+						if(!upperRightPieces)
+							return boardToIndexGeneric(board, file, squareRotate180);
+						int square = pop_lsb(&lowerLeftPieces);
+						int visAvis = pop_lsb(&upperRightPieces);
+						if(square < visAvis)
+							return boardToIndexGeneric(board, file, squareRotate180);
+						if(square > visAvis)
+							return boardToIndexGeneric(board, file, squareFlipDiag);
+					}
+					if(upperRightPieces)
+						return boardToIndexGeneric(board, file, squareFlipDiag);
+				}
+			return boardToIndexGeneric(board, file, squareFlipDiag);
+		}
+	}
+
+	if(board->pieces[0][0] & FOURTH_RAY)
+	{
+		if(board->pieces[0][1] & SHALLOW_UPLEFT_TRIANGLE)
+			return boardToIndexGeneric(board, file, squareFlipHorizontal);
+		else if(board->pieces[0][1] & SHALLOW_DOWNRIGHT_TRIANGLE)
+			return boardToIndexGeneric(board, file, squareRotate270);
+		else
+		{
+			if(leadPiece)
+			{
+				uint64_t piece = leadPiece < 5 ? board->pieces[leadPiece+1][board->us] : board->pieces[leadPiece-3][1-board->us];
+				if(piece & SHALLOW_UPLEFT_TRIANGLE)
+					return boardToIndexGeneric(board, file, squareFlipHorizontal);
+				else if(piece & SHALLOW_DOWNRIGHT_TRIANGLE)
+					return boardToIndexGeneric(board, file, squareRotate270);
+			}
+			for(int i=0; i<2; i++)
+				for(int j=2;j<6;j++)
+				{
+					uint64_t bb = applyBBSymmetry(board->pieces[j][i], squareFlipHorizontal);
+					uint64_t upperRightPieces = applyBBSymmetry(bb & (SHALLOW_UPRIGHT_TRIANGLE), squareFlipAntiDiag);
+					uint64_t lowerLeftPieces = bb & (SHALLOW_DOWNLEFT_TRIANGLE);
+					while(lowerLeftPieces)
+					{
+						if(!upperRightPieces)
+							return boardToIndexGeneric(board, file, squareRotate270);
+						int square = pop_lsb(&lowerLeftPieces);
+						int visAvis = pop_lsb(&upperRightPieces);
+						if(square < visAvis)
+							return boardToIndexGeneric(board, file, squareRotate270);
+						if(square > visAvis)
+							return boardToIndexGeneric(board, file, squareFlipHorizontal);
+					}
+					if(upperRightPieces)
+						return boardToIndexGeneric(board, file, squareFlipHorizontal);
+				}
+			return boardToIndexGeneric(board, file, squareFlipHorizontal);
+		}
+	}
+
+	//Case left was eight octant
+
+	return boardToIndexGeneric(board, file, squareFlipHorizontal);
+
+}
+
+
 uint64_t boardToIndexPawnful(Board* board, TBPattern* pattern, uint64_t (*boardToIndexGeneric) (Board*, TBPattern*, int (*)(int)))
 {
 	if(board->pieces[0][0] & RIGHT_HALF)
 		return boardToIndexGeneric(board, pattern, squareIdentity);
 
 	return boardToIndexGeneric(board, pattern, squareFlipHorizontal);
+}
+
+uint64_t boardToSlowIndexPawnful(Board* board, TBFile* file, uint64_t (*boardToIndexGeneric) (Board*, TBFile*, int (*)(int)))
+{
+	if(board->pieces[0][0] & RIGHT_HALF)
+		return boardToIndexGeneric(board, file, squareIdentity);
+
+	return boardToIndexGeneric(board, file, squareFlipHorizontal);
 }
 
 
@@ -1052,12 +1240,14 @@ int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe)
 
 		board->checkers = checkers(board, board->us);
 
+		/*
 		if(!checkExtra(board))
 			return 0;
+		*/
 
-
-		//Only allow one version of symmetry along the antidiagnoal if both kings are on it.
+		//Only allow one version of symmetry along the antidiagnoal if both kings and the lead piece are on it.
 		//In a specific piece order, the highest one on the upper right must come before the lower one on the lower right.
+
 
 
 		if((!pattern->pawnful) && ((!pattern->leadPiece) || (leadPieceBB & ANTIDIAGONAL))  && (board->pieces[0][0] & FIRST_RAY) && (board->pieces[0][1] & ANTIDIAGONAL))
@@ -1065,14 +1255,14 @@ int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe)
 			for(int i=0; i<2; i++)
 					for(int j=2;j<6;j++)
 					{
-						uint64_t upperRightPieces = board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE);
+						uint64_t upperRightPieces = applyBBSymmetry(board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE),squareFlipAntiDiag);
 						uint64_t lowerLeftPieces = board->pieces[j][i] & (SHALLOW_DOWNLEFT_TRIANGLE);
 						while(lowerLeftPieces)
 						{
 							if(!upperRightPieces)
 								return 0;
 							int square = pop_lsb(&lowerLeftPieces);
-							int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+							int visAvis = pop_lsb(&upperRightPieces);
 							if(square < visAvis)
 								return 0;
 							if(square > visAvis)
@@ -1082,6 +1272,7 @@ int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe)
 							goto good;
 					}
 		}
+
 
 
 	}
@@ -1202,6 +1393,7 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 			placedSoFar |= board->pieces[1][i];
 			nPiecesPlaced += toPlace;
 			nPiecesInPawnRegion += toPlace;
+			if(nPiecesPlaced < file->cardinality)
 			index /= nChoices;
 		}
 	}
@@ -1235,8 +1427,8 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 					}
 					placedSoFar |= board->pieces[j+1][i];
 					nPiecesPlaced += toPlace;
-					if(nPiecesPlaced == file->cardinality)
-					index /= nChoices;
+					if(nPiecesPlaced < file->cardinality)
+						index /= nChoices;
 				}
 			}
 		}
@@ -1260,11 +1452,14 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 
 	board->checkers = checkers(board, board->us);
 
+	/*
 	if(!checkExtra(board))
 		return 0;
+	*/
 
 	//Only allow one version of symmetry along the antidiagnoal if both kings and the lead piece are on it.
 			//In a specific piece order, the highest one on the upper right must come before the lower one on the lower right.
+
 
 
 	if((!file->pawnful) && ((!file->leadPiece[board->us]) || (leadPieceBB & ANTIDIAGONAL)) && (board->pieces[0][0] & FIRST_RAY) && (board->pieces[0][1] & ANTIDIAGONAL))
@@ -1272,14 +1467,14 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 		for(int i=0; i<2; i++)
 				for(int j=2;j<6;j++)
 				{
-					uint64_t upperRightPieces = board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE);
+					uint64_t upperRightPieces = applyBBSymmetry(board->pieces[j][i] & (SHALLOW_UPRIGHT_TRIANGLE),squareFlipAntiDiag);
 					uint64_t lowerLeftPieces = board->pieces[j][i] & (SHALLOW_DOWNLEFT_TRIANGLE);
 					while(lowerLeftPieces)
 					{
 						if(!upperRightPieces)
 							return 0;
 						int square = pop_lsb(&lowerLeftPieces);
-						int visAvis = squareFlipAntiDiag(pop_lsb(&upperRightPieces));
+						int visAvis = pop_lsb(&upperRightPieces);
 						if(square < visAvis)
 							return 0;
 						if(square > visAvis)
@@ -1289,6 +1484,7 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 						goto good;
 				}
 	}
+
 
 good:
 
@@ -1325,7 +1521,7 @@ uint64_t boardToIndex(Board* board, TBPattern* pattern, int (*symmetry)(int))
 				case 0:
 					break;
 				case 1:
-					index |= symmetry(squareBBToSquare(board->pieces[j+1][i])) << current;
+					index |= ((uint64_t) symmetry(squareBBToSquare(board->pieces[j+1][i]))) << current;
 					current += 6;
 					break;
 				case 2:
@@ -1335,7 +1531,7 @@ uint64_t boardToIndex(Board* board, TBPattern* pattern, int (*symmetry)(int))
 						occupation |= pop_lsb(&bb) << location;
 						location += 6;
 					}
-					index |= inverseCombinatorialMappings2[occupation] << current;
+					index |= ((uint64_t) inverseCombinatorialMappings2[occupation]) << current;
 					current += 11;
 					break;
 				case 3:
@@ -1345,7 +1541,7 @@ uint64_t boardToIndex(Board* board, TBPattern* pattern, int (*symmetry)(int))
 						occupation |= pop_lsb(&bb) << location;
 						location += 6;
 					}
-					index |= inverseCombinatorialMappings3[occupation] << current;
+					index |= ((uint64_t) inverseCombinatorialMappings3[occupation]) << current;
 					current += 16;
 					break;
 				case 4:
@@ -1355,7 +1551,7 @@ uint64_t boardToIndex(Board* board, TBPattern* pattern, int (*symmetry)(int))
 						occupation |= pop_lsb(&bb) << location;
 						location += 6;
 					}
-					index |= inverseCombinatorialMappings3[occupation] << current;
+					index |= ((uint64_t) inverseCombinatorialMappings4[occupation]) << current;
 					current += 20;
 				}
 			}
@@ -1379,7 +1575,7 @@ uint64_t boardToIndex(Board* board, TBPattern* pattern, int (*symmetry)(int))
 			location += 6;
 		}
 
-		index |= pattern->inversePawnPatternIndex[pawnOccupation] << current;
+		index |= ((uint64_t) pattern->inversePawnPatternIndex[pawnOccupation]) << current;
 	}
 
 	return index;
@@ -1396,7 +1592,7 @@ uint64_t boardToSlowIndex(Board* board, TBFile* file, int (*symmetry)(int))
 
 	uint32_t kingPattern = squareBBToSquare(pext(applyBBSymmetry(board->pieces[0][0], symmetry), whiteKingRegion)) + (squareBBToSquare(applyBBSymmetry(board->pieces[0][1],symmetry)) << whiteKingBits);
 
-	uint64_t placedSoFar = board->pieces[0][0] | board->pieces[0][1];
+	uint64_t placedSoFar = applyBBSymmetry(board->pieces[0][0],symmetry) | applyBBSymmetry(board->pieces[0][1],symmetry);
 
 	uint32_t nPiecesInPawnRegion = popcnt(placedSoFar & PAWN_REGION);
 
@@ -1408,16 +1604,27 @@ uint64_t boardToSlowIndex(Board* board, TBFile* file, int (*symmetry)(int))
 	{
 		uint64_t leadPieceBB = (leadPiece < 5) ? applyBBSymmetry(board->pieces[leadPiece+1][board->us],symmetry) : applyBBSymmetry(board->pieces[leadPiece - 3][1-board->us],symmetry);
 		kingPattern |= squareBBToSquare(leadPieceBB) << (whiteKingBits + 6);
-		nPiecesInPawnRegion += popcnt(leadPieceBB && PAWN_REGION);
+		nPiecesInPawnRegion += popcnt(leadPieceBB & PAWN_REGION);
 		nPiecesPlaced = 3;
 		placedSoFar |= leadPieceBB;
 	}
 
+	uint64_t index;
+	uint32_t current;
 
-	preIndex += kingPatternsSize[1][min(file->leadPiece[board->us],5)][nPiecesInPawnRegion];
+	if(file->pawnful)
+	{
+		index = (uint64_t) file->inverseKingPatternIndex[board->us][kingPattern] - kingPatternsSize[1][min(file->leadPiece[board->us],5)][nPiecesInPawnRegion];
+		current = file->kingPatternSize[board->us][nPiecesInPawnRegion];
+		for(uint32_t j=0; j < nPiecesInPawnRegion; j++)
+				preIndex += file->nSlowIndex[board->us][j];
+	}
+	else
+	{
+		index = (uint64_t) file->inverseKingPatternIndex[board->us][kingPattern];
+		current = file->kingPatternSize[board->us][0];
+	}
 
-	uint64_t index = (uint64_t) file->inverseKingPatternIndex[board->us][kingPattern];
-	uint8_t current = file->kingPatternSize[board->us][nPiecesInPawnRegion];
 
 
 
@@ -1429,22 +1636,23 @@ uint64_t boardToSlowIndex(Board* board, TBFile* file, int (*symmetry)(int))
 			int toPlace = popcnt(board->pieces[1][i]);
 			int basis = 48 - nPiecesInPawnRegion;
 			uint32_t nChoices = combinatorialCoefficients[toPlace][basis];
-			uint64_t bb = board->pieces[1][i];
+			uint64_t bb = applyBBSymmetry(board->pieces[1][i], symmetry);
+			uint64_t bb2 = bb;
 			uint64_t myIndex = 0;
 			uint32_t myCurrent = 1;
 			for(int k=0; k < toPlace; k++)
 			{
-				myIndex += squareBBToSquare(pext(bb, PAWN_REGION & ~ placedSoFar)) * myCurrent;
+				myIndex += ((uint64_t)squareBBToSquare(pext(bb2, PAWN_REGION & ~ placedSoFar))) * myCurrent;
 				if(k < toPlace - 1)
 				{
 					myCurrent *= basis;
-					pop_lsb(&bb);
+					pop_lsb(&bb2);
 				}
 			}
-			placedSoFar |= board->pieces[1][i];
+			placedSoFar |= bb;
 			nPiecesPlaced += toPlace;
 			nPiecesInPawnRegion += toPlace;
-			index += myIndex * current;
+			index += ((uint64_t) genericCombinatorialsInverse[toPlace][basis][myIndex]) * current;
 			current *= nChoices;
 		}
 
@@ -1452,31 +1660,33 @@ uint64_t boardToSlowIndex(Board* board, TBFile* file, int (*symmetry)(int))
 	//Other non-pawn pieces
 
 	for(int i=0; i<2; i++)
-		for(int j=2; j < 6; j++)
+		for(int j=1; j < 5; j++)
 		{
 			if(((i == board->us) && (j != file->leadPiece[board->us])) || ((i != board->us) && ((j+4) != file->leadPiece[board->us])))
 			{
-				if(board->pieces[1][i])
+				if(board->pieces[j+1][i])
 				{
-					int toPlace = popcnt(board->pieces[j][i]);
+					int toPlace = popcnt(board->pieces[j+1][i]);
 					int basis = 64 - nPiecesPlaced;
 					uint32_t nChoices = combinatorialCoefficients[toPlace][basis];
-					uint64_t bb = board->pieces[j][i];
+					uint64_t bb = applyBBSymmetry(board->pieces[j+1][i],symmetry);
+					uint64_t bb2=bb;
 					uint64_t myIndex = 0;
 					uint32_t myCurrent = 1;
 					for(int k=0; k < toPlace; k++)
 					{
-						myIndex += squareBBToSquare(pext(bb, ~ placedSoFar)) * myCurrent;
+						myIndex += ((uint64_t) squareBBToSquare(pext(bb2, ~ placedSoFar))) * myCurrent;
 						if(k < toPlace - 1)
 						{
 							myCurrent *= basis;
-							pop_lsb(&bb);
+							pop_lsb(&bb2);
 						}
 					}
-					placedSoFar |= board->pieces[j][i];
+					placedSoFar |= bb;
 					nPiecesPlaced += toPlace;
-					index += myIndex * current;
-					current *= nChoices;
+					index += ((uint64_t) genericCombinatorialsInverse[toPlace][basis][myIndex]) * current;
+					if(nPiecesPlaced < file->cardinality)
+						current *= nChoices;
 				}
 			}
 		}
@@ -1492,9 +1702,10 @@ void* threadCountLegalPositions(void* arg)
 {
 	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) arg;
 	Position pos;
-	char response[128];
-	response[0]='\0';
-	for(uint64_t i=data->startIndex; i<data->startIndex+data->nPositions; i++)
+	Move moves[256];
+	int goodSoFar = 1;
+
+	for(uint64_t i=data->startIndex; goodSoFar && (i<data->startIndex+data->nPositions); i++)
 	{
 		if(indexToBoard(i, &(pos.board), data->pattern, 0))
 		{
@@ -1503,40 +1714,226 @@ void* threadCountLegalPositions(void* arg)
 			//From here integrity testing starts; comment out if just want to count legal
 
 
-			/*
 
-			//Test of index recovery with symmetries
+			Board b2;
+			int flip;
+
+
+			copyBoard(&(pos.board), &b2);
 			data->seed = rand64(data->seed);
 			int s = data->pattern->pawnful ? (data->seed % 2) : (data->seed % 8);
 			uint64_t (*symmetry)(uint64_t) = (data->pattern->pawnful ? symmetryPawnful(s) : symmetryPawnless(s));
-			applySymmetry2(&pos.board, symmetry);
-			uint64_t newIndex = data->pattern->pawnful ? boardToIndexPawnful(&(pos.board), data->pattern, boardToIndex) : boardToIndexPawnless(&(pos.board), data->pattern, boardToIndex);
+			applySymmetry2(&b2, symmetry);
+
+			//Test of inverse index mapping
+
+			uint64_t newIndex = data->pattern->pawnful ? boardToIndexPawnful(&b2, data->pattern, boardToIndex) : boardToIndexPawnless(&b2, data->pattern, boardToIndex);
 			if(newIndex != i)
 			{
-				printf("Problem !\n");
+				printf("Problem in inverse index mapping !\n");
+				char response[100];
+				Position p2;
 				posToFen(&pos, 1, response);
-				printf("index after: %" PRIu64 "; fen after : %s; symmetry : %d\n", newIndex, response, s);
-				response[0]='\0';
-				indexToBoard(i, &(pos.board), data->pattern, 1);
-				posToFen(&pos, 1, response);
-				printf("index before: %" PRIu64 "; fen before : %s\n\n", i, response);
-				response[0]='\0';
+				printf("Index before: %" PRIu64 " Fen before : %s\n", i, response);
+				copyBoard(&b2,&(p2.board));
+				posToFen(&p2, 1, response);
+				printf("Index after: %" PRIu64 " Fen after : %s\n", newIndex, response);
+				goodSoFar = 0;
 			}
-			*/
 
 			//Test of inverse slow index mapping
-			uint64_t slowIndex = data->pattern->pawnful ? boardToSlowIndexPawnful(&(pos.board), TBFiles[data->pattern->fileKey], boardToSlowIndex) :  boardToSlowIndexPawnful(&(pos.board), TBFiles[data->pattern->fileKey], boardToSlowIndex);
-			Position p;
-			slowIndexToBoard(slowIndex, &(p.board), TBFiles[data->pattern->fileKey]);
-			if(memcmp(&(pos.board),&(p.board),sizeof(Board)) != 0)
+
+			uint64_t slowIndex = data->pattern->pawnful ? boardToSlowIndexPawnful(&b2, TBFiles[data->pattern->fileKey], boardToSlowIndex) :  boardToSlowIndexPawnless(&b2, TBFiles[data->pattern->fileKey], boardToSlowIndex);
+			slowIndexToBoard(slowIndex, &b2, TBFiles[data->pattern->fileKey]);
+			if(!isEqual(&b2, &(pos.board)))
 			{
-				printf("Problem !\n");
-				posToFen(&pos, 1, response);
-				printf("Fen before : %s\n", response);
-				posToFen(&p, 1, response);
-				printf("Fen after : %s\n", response);
-				response[0]='\0';
+				printf("Problem in inverse slow index mapping !\n");
+				goodSoFar = 0;
 			}
+
+
+
+			//Test of stability by movegen
+
+
+
+			//Non-resets
+
+
+
+			data->seed = rand64(data->seed);
+			s = data->pattern->pawnful ? (data->seed % 2) : (data->seed % 8);
+			symmetry = data->pattern->pawnful ? symmetryPawnful(s) : symmetryPawnless(s);
+
+			applySymmetry2(&(pos.board), symmetry);
+
+
+			int nMoves = generate_non_resets(&(pos.board), moves);
+
+			for(int m = 0; goodSoFar & (m < nMoves); m++)
+			{
+				int key;
+
+				if(makeMove(&(pos.board), &moves[m]))
+				{
+					int newTBKey = TBKey(&(pos.board), &flip);
+
+					if(data->pattern->symmetric)
+					{
+						inverseColors(&(pos.board),&b2);
+						key = materialKeyIndex(data->pattern->materialKey, data->pattern->sumOfRanks, data->pattern->sideToPlay);
+					}
+					else
+					{
+						copyBoard(&(pos.board),&b2);
+						key = materialKeyIndex(data->pattern->materialKey, data->pattern->sumOfRanks, 1 - data->pattern->sideToPlay);
+					}
+
+					undoMove(&(pos.board), &moves[m]);
+
+
+
+					if((key != newTBKey) ||(key != TBKey(&b2,&flip)))
+					{
+							printf("Problem with TB Key: %s - %s - %d -%d - %d - %d \n", data->pattern->pattern, TBPatterns[key]->pattern, key, newTBKey, key&31, newTBKey&31);
+							goodSoFar = 0;
+					}
+
+
+
+
+					newIndex = data->pattern->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
+
+					Board b3;
+					if(!indexToBoard(newIndex, &b3, TBPatterns[key], 0))
+					{
+						printf("Problem in non-resets movegen !\n");
+						Position p;
+						indexToBoard2(newIndex, &b3, TBPatterns[key], 0);
+						char response[1000];
+						memcpy(&(p.board), &b2, sizeof(Board));
+						posToFen(&p, 1, response);
+						printf("%s\n\n", response);
+						goodSoFar = 0;
+
+					}
+
+				}
+			}
+
+
+
+			//Resets
+
+			nMoves = generate_resets(&(pos.board), moves);
+
+			for(int m=0; goodSoFar & (m < nMoves); m++)
+			{
+				int key;
+
+				if(makeMove(&(pos.board), &moves[m]))
+				{
+					key = TBKey(&(pos.board), &flip);
+					int there = index(key, data->dependencies, data->nDependencies);
+					if(there < 0)
+					{
+						printf("Problem with unloaded dependency - %d\n", flip);
+						//char response[1000];
+						//graphicBoard(&(pos.board), response);
+						//printf("%s\n", response);
+						printf("%s - %s\n", data->pattern->pattern, TBPatterns[key]->pattern);
+						goodSoFar=0;
+					}
+					else
+					{
+						data->hitDependencies[there] = 1;
+					}
+
+					if(flip)
+					{
+						inverseColors(&(pos.board),&b2);
+					}
+					else
+					{
+						copyBoard(&(pos.board),&b2);
+					}
+
+					newIndex = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
+
+					Board b3;
+					if(!indexToBoard(newIndex, &b3, TBPatterns[key], 0))
+					{
+						printf("Problem in resets movegen !\n");
+						Position p;
+						indexToBoard2(newIndex, &b3, TBPatterns[key], 0);
+						char response[1000];
+						memcpy(&(p.board), &b2, sizeof(Board));
+						posToFen(&p, 1, response);
+						printf("%s\n\n", response);
+						goodSoFar = 0;
+
+					}
+
+					if(pos.board.epSquare)
+					{
+						Move epMoves[2];
+						int nep = generate_en_passant(&(pos.board), epMoves);
+
+						for(int mep=0; goodSoFar & (mep < nep); mep++)
+						{
+							if(makeMove(&(pos.board), &epMoves[mep]))
+							{
+								key = TBKey(&(pos.board), &flip);
+								there = index(key, data->dependencies, data->nDependencies);
+								if(there < 0)
+								{
+									printf("Problem with unloaded dependency after ep \n");
+									printf("%s - %s\n", data->pattern->pattern, TBPatterns[key]->pattern);
+									goodSoFar=0;
+								}
+								else
+								{
+									data->hitDependencies[there] = 1;
+								}
+
+
+								if(flip)
+								{
+									inverseColors(&(pos.board),&b2);
+								}
+								else
+								{
+									copyBoard(&(pos.board),&b2);
+								}
+
+								newIndex = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
+
+								if(!indexToBoard(newIndex, &b3, TBPatterns[key], 0))
+								{
+									printf("Problem in resets movegen after ep !\n");
+									Position p;
+									indexToBoard2(newIndex, &b3, TBPatterns[key], 0);
+									char response[1000];
+									memcpy(&(p.board), &b2, sizeof(Board));
+									posToFen(&p, 1, response);
+									printf("%s\n\n", response);
+									goodSoFar = 0;
+
+								}
+
+								undoMove(&(pos.board), &epMoves[mep]);
+							}
+						}
+					}
+
+					undoMove(&(pos.board),&moves[m]);
+				}
+
+			}
+
+
+
+
 		}
 	}
 
@@ -1602,6 +1999,27 @@ void countLegalPositions(TBPattern* pattern)
 	pattern->nLegal=0;
 	pthread_t* threads = malloc(nThreads * sizeof(pthread_t));
 
+	int* dependencyKeys = (int*) malloc(100 * sizeof(int));
+	int* hitDependencies = (int*) malloc(100 * sizeof(int));
+	memset(hitDependencies, 0, 100* sizeof(int));
+
+
+
+	int nDependencies = dependencies(pattern, dependencyKeys);
+
+	/*
+
+	printf("Working of file : %s ; %d dependencies : \n", pattern->pattern, nDependencies);
+
+
+	for(int i = 0; i < nDependencies; i++)
+	{
+		printf("%s ;", TBPatterns[dependencyKeys[i]]->pattern);
+	}
+	printf("\n");
+	*/
+
+
 	uint64_t indexPerThread = pattern->nIndex/nThreads;
 	uint64_t residual = pattern->nIndex % nThreads;
 	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) malloc(nThreads * sizeof(struct threadCountLegalPositionsArguments));
@@ -1611,6 +2029,10 @@ void countLegalPositions(TBPattern* pattern)
 		(data+i)->nPositions = indexPerThread + 1;
 		(data+i)->pattern = pattern;
 		(data+i)->nLegal=0;
+		(data+i)->seed = i;
+		(data+i)->dependencies = dependencyKeys;
+		(data+i)->hitDependencies = hitDependencies;
+		(data+i)->nDependencies = nDependencies;
 	}
 	for(uint64_t i=residual; i < (uint64_t) nThreads; i++)
 	{
@@ -1618,6 +2040,10 @@ void countLegalPositions(TBPattern* pattern)
 		(data+i)->nPositions = indexPerThread;
 		(data+i)->pattern = pattern;
 		(data+i)->nLegal=0;
+		(data+i)->seed = i;
+		(data+i)->dependencies = dependencyKeys;
+		(data+i)->hitDependencies = hitDependencies;
+		(data+i)->nDependencies = nDependencies;
 	}
 
 	for(int i=0;i<nThreads;i++)
@@ -1636,8 +2062,28 @@ void countLegalPositions(TBPattern* pattern)
 	}
 
 
+
+	printf("Looping through unhit dependencies : \n");
+
+	for(int i = 0; i < nDependencies; i++)
+	{
+		if(!hitDependencies[i])
+		{
+			printf("Problem ! Unhit dependency : %s \n", TBPatterns[dependencyKeys[i]]->pattern);
+		}
+	}
+
+
+	printf("Work completed\n");
+
+
+
+
+
 	free(threads);
 	free(data);
+	free(dependencyKeys);
+	free(hitDependencies);
 
 }
 
@@ -2190,3 +2636,305 @@ uint64_t (*symmetryPawnless(int s))(uint64_t)
 	return bbIdentity;
 }
 
+int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be loaded to capture resets from current pattern
+{
+	//Dependencies by capture
+
+
+	int count=0;
+
+
+	for(int j=1; j<5; j++) //capturing a non-pawn; if side to play it may be with a pawn, and it may be a promotion
+	{
+		if(pattern->materialKey[1-pattern->sideToPlay][j])
+		{
+			uint8_t newKey[2][5];
+			memcpy(newKey, pattern->materialKey, 10*sizeof(uint8_t));
+			newKey[1-pattern->sideToPlay][j]-=1;
+			if(isSymmetric(newKey))
+			{
+				keys[count++]=materialKeyIndex(newKey, pattern->sumOfRanks, 0);
+			}
+			else if(strongerOrEqual(newKey[0],newKey[1]))
+			{
+				keys[count++]=materialKeyIndex(newKey, pattern->sumOfRanks, 1 - pattern->sideToPlay);
+			}
+			else
+			{
+				uint8_t newNewKey[2][5];
+				memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
+				memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
+				keys[count++]=materialKeyIndex(newNewKey, pattern->sumOfRanks, pattern->sideToPlay);
+			}
+		}
+	}
+
+
+	//Pawn captures a non-pawn
+	for(int j=1; j<5; j++) //capturing a non-pawn; if side to play it may be with a pawn, and it may be a promotion
+	{
+		if(pattern->materialKey[1-pattern->sideToPlay][j] && pattern->materialKey[pattern->sideToPlay][0] && (pattern->sumOfRanks < (5*pattern->pawnful)))
+		{
+			uint8_t newKey[2][5];
+			memcpy(newKey, pattern->materialKey, 10*sizeof(uint8_t));
+			newKey[1-pattern->sideToPlay][j]-=1;
+			if(isSymmetric(newKey))
+			{
+				keys[count++]=materialKeyIndex(newKey, pattern->sumOfRanks+1, 0);
+			}
+			else if(strongerOrEqual(newKey[0],newKey[1]))
+			{
+				keys[count++]=materialKeyIndex(newKey, pattern->sumOfRanks+1, 1 - pattern->sideToPlay);
+			}
+			else
+			{
+				uint8_t newNewKey[2][5];
+				memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
+				memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
+				keys[count++]=materialKeyIndex(newNewKey, pattern->sumOfRanks+1, pattern->sideToPlay);
+			}
+		}
+	}
+
+
+	//capturing a pawn
+	if(pattern->materialKey[1-pattern->sideToPlay][0])
+	{
+		uint8_t newKey[2][5];
+		memcpy(newKey, pattern->materialKey, 10*sizeof(uint8_t));
+		newKey[1-pattern->sideToPlay][0]-=1;
+		if(pattern->pawnful > 1)
+		{
+			if(isSymmetric(newKey))
+			{
+				for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) ; k++)
+					keys[count++]=materialKeyIndex(newKey, pattern->sumOfRanks - k, 0);
+			}
+			else if(strongerOrEqual(newKey[0],newKey[1]))
+			{
+				for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) & ((pattern->sumOfRanks-k) <= ((pattern->pawnful-1)*5)) ; k++)
+								keys[count++]=materialKeyIndex(newKey, pattern->sumOfRanks - k, 1 - pattern->sideToPlay);
+			}
+			else
+			{
+				uint8_t newNewKey[2][5];
+				memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
+				memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
+				for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) & ((pattern->sumOfRanks-k) <= ((pattern->pawnful-1)*5)) ; k++)
+					keys[count++]=materialKeyIndex(newNewKey, pattern->sumOfRanks - k, pattern->sideToPlay);
+			}
+		}
+		else
+		{
+			if(isSymmetric(newKey))
+			{
+				keys[count++]=materialKeyIndex(newKey, -1, 0);
+			}
+			else if(strongerOrEqual(newKey[0],newKey[1]))
+			{
+				keys[count++]=materialKeyIndex(newKey, -1, 1 - pattern->sideToPlay);
+			}
+			else
+			{
+				uint8_t newNewKey[2][5];
+				memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
+				memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
+				keys[count++]=materialKeyIndex(newNewKey, -1, pattern->sideToPlay);
+			}
+		}
+	}
+
+	//pawn captures pawn
+	if(pattern->materialKey[1-pattern->sideToPlay][0] && pattern->materialKey[1-pattern->sideToPlay][0])
+	{
+		uint8_t newKey[2][5];
+		memcpy(newKey, pattern->materialKey, 10*sizeof(uint8_t));
+		newKey[1-pattern->sideToPlay][0]-=1;
+
+		if(isSymmetric(newKey))
+		{
+			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) ; k++)
+				keys[count++]=materialKeyIndex(newKey, 1 + pattern->sumOfRanks - k, 0);
+		}
+		else if(strongerOrEqual(newKey[0],newKey[1]))
+		{
+			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) & ((pattern->sumOfRanks-k) <= ((pattern->pawnful-1)*5)) ; k++)
+							keys[count++]=materialKeyIndex(newKey, 1 + pattern->sumOfRanks - k, 1 - pattern->sideToPlay);
+		}
+		else
+		{
+			uint8_t newNewKey[2][5];
+			memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
+			memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
+			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) & ((pattern->sumOfRanks-k) <= ((pattern->pawnful-1)*5)) ; k++)
+				keys[count++]=materialKeyIndex(newNewKey, 1 +pattern->sumOfRanks - k, pattern->sideToPlay);
+		}
+
+
+	}
+
+
+
+	//letting a pawn go en passant then it being captured.
+	if(pattern->materialKey[pattern->sideToPlay][0] && pattern->materialKey[1 - pattern->sideToPlay][0] && (pattern->sumOfRanks < (5*pattern->pawnful - 4))) //one pawn has to be on rank 0
+	{
+		uint8_t newKey[2][5];
+		memcpy(newKey, pattern->materialKey, 10*sizeof(uint8_t));
+		newKey[pattern->sideToPlay][0]-=1;
+		keys[count++] = materialKeyIndex(newKey, pattern->sumOfRanks + 1, pattern->sideToPlay);
+		if(isSymmetric(newKey))
+		{
+			keys[count++] = materialKeyIndex(newKey, pattern->sumOfRanks + 1, 0);
+		}
+		else if(strongerOrEqual(newKey[0],newKey[1]))
+		{
+			keys[count++] = materialKeyIndex(newKey, pattern->sumOfRanks + 1, pattern->sideToPlay);
+		}
+		else
+		{
+			uint8_t newNewKey[2][5];
+			memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
+			memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
+			keys[count++]=materialKeyIndex(newNewKey, pattern->sumOfRanks + 1, 1 - pattern->sideToPlay);
+		}
+	}
+
+	//Dependencies by pawn promotion
+	if(pattern->materialKey[pattern->sideToPlay][0] && (pattern->sumOfRanks > 4))
+	{
+		uint8_t newKey[2][5];
+		memcpy(newKey, pattern->materialKey, 10*sizeof(uint8_t));
+		newKey[pattern->sideToPlay][0]-=1;
+		if(pattern->pawnful > 1)
+		{
+			for(int j=1; j<5; j++)
+			{
+				newKey[pattern->sideToPlay][j]+=1;
+				if(isSymmetric(newKey))
+				{
+					keys[count++] = materialKeyIndex(newKey, pattern->sumOfRanks - 5, 0);
+				}
+				else if(strongerOrEqual(newKey[0], newKey[1]))
+				{
+					keys[count++] = materialKeyIndex(newKey, pattern->sumOfRanks - 5, 1 - pattern->sideToPlay);
+				}
+				else
+				{
+					uint8_t newNewKey[2][5];
+					memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
+					memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
+					keys[count++] = materialKeyIndex(newNewKey, pattern->sumOfRanks - 5, pattern->sideToPlay);
+				}
+
+				newKey[pattern->sideToPlay][j]-=1;
+			}
+		}
+		else
+		{
+			for(int j=1; j<5; j++)
+			{
+				newKey[pattern->sideToPlay][j]+=1;
+				if(isSymmetric(newKey))
+				{
+					keys[count++] = materialKeyIndex(newKey, -1, 0);
+				}
+				else if(strongerOrEqual(newKey[0], newKey[1]))
+				{
+					keys[count++] = materialKeyIndex(newKey, -1, 1 - pattern->sideToPlay);
+				}
+				else
+				{
+					uint8_t newNewKey[2][5];
+					memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
+					memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
+					keys[count++] = materialKeyIndex(newNewKey, -1, pattern->sideToPlay);
+				}
+
+				newKey[pattern->sideToPlay][j]-=1;
+			}
+		}
+	}
+
+	//Pawn captures and promote
+
+	for(int j=1; j<5; j++)
+	{
+		if(pattern->materialKey[1-pattern->sideToPlay][j])
+		{
+			uint8_t newKey[2][5];
+			memcpy(newKey, pattern->materialKey, 10*sizeof(uint8_t));
+			newKey[1-pattern->sideToPlay][j]-=1;
+			if(pattern->materialKey[pattern->sideToPlay][0] && (pattern->sumOfRanks > 4))
+			{
+				newKey[pattern->sideToPlay][0]-=1;
+				if(pattern->pawnful > 1)
+				{
+					for(int k=1; k<5; k++)
+					{
+						newKey[pattern->sideToPlay][k]+=1;
+						if(isSymmetric(newKey))
+						{
+							keys[count++] = materialKeyIndex(newKey, pattern->sumOfRanks - 5, 0);
+						}
+						else if(strongerOrEqual(newKey[0], newKey[1]))
+						{
+							keys[count++] = materialKeyIndex(newKey, pattern->sumOfRanks - 5, 1 - pattern->sideToPlay);
+						}
+						else
+						{
+							uint8_t newNewKey[2][5];
+							memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
+							memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
+							keys[count++] = materialKeyIndex(newNewKey, pattern->sumOfRanks - 5, pattern->sideToPlay);
+						}
+
+						newKey[pattern->sideToPlay][k]-=1;
+					}
+				}
+				else
+				{
+					for(int k=1; k<5; k++)
+					{
+						newKey[pattern->sideToPlay][k]+=1;
+						if(isSymmetric(newKey))
+						{
+							keys[count++] = materialKeyIndex(newKey, -1, 0);
+						}
+						else if(strongerOrEqual(newKey[0], newKey[1]))
+						{
+							keys[count++] = materialKeyIndex(newKey, -1, 1 - pattern->sideToPlay);
+						}
+						else
+						{
+							uint8_t newNewKey[2][5];
+							memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
+							memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
+							keys[count++] = materialKeyIndex(newNewKey, -1, pattern->sideToPlay);
+						}
+
+						newKey[pattern->sideToPlay][k]-=1;
+					}
+				}
+			}
+		}
+	}
+
+
+
+	//Dependencies by pawn pushing of 1 square
+	if(pattern->materialKey[pattern->sideToPlay][0] && (pattern->sumOfRanks < (5 * pattern->pawnful)))
+	{
+		keys[count++] = materialKeyIndex(pattern->materialKey, pattern->sumOfRanks+1, pattern->symmetric ? 0 : (1 - pattern->sideToPlay));
+	}
+
+	//Dependencies by pawn pushing of 2 squares
+	if(pattern->materialKey[pattern->sideToPlay][0] && (pattern->sumOfRanks < (5*pattern->pawnful - 4)))
+	{
+		keys[count++] = materialKeyIndex(pattern->materialKey, pattern->sumOfRanks+2, pattern->symmetric ? 0 : (1 - pattern->sideToPlay));
+	}
+
+	qsort(keys, count, sizeof(int), compare);
+
+
+	return count;
+}

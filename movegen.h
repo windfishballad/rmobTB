@@ -27,6 +27,8 @@ int generate_non_resets(Board* b, Move* m);
 
 int generate_castling(Board* b, Move* m);
 
+int generate_resets(Board* b, Move* m);
+
 int generate2(Board* b, Move* m);
 
 int printMoves(Board* b, Move* m, int count, char* s);

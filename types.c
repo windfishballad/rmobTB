@@ -33,3 +33,29 @@ int sumsTo(int k, int n, int N, int offset, uint8_t* res)
 		return total;
 	}
 }
+
+int compare(const void* a, const void* b)
+{
+	return (*(const int*) a) - (*(const int*) b);
+}
+
+int index(int x, int* sortedArray, int n)
+{
+	if(n < 1)
+		return -1;
+
+	int mid = n/2;
+
+	if(x == sortedArray[mid])
+			return mid;
+	if(x > sortedArray[mid])
+	{
+		int y = index(x, sortedArray + mid + 1, n - mid - 1);
+		if(y > -1)
+			return mid + y + 1;
+		else
+			return -1;
+	}
+	return index(x, sortedArray, mid);
+
+}

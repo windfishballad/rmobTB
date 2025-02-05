@@ -51,11 +51,14 @@ inline uint64_t max(uint64_t a, uint64_t b)
 	return (a > b) ? a : b;
 }
 
-inline int compare(const void* a, const void* b)
+inline int max_int(int a, int b)
 {
-	return (*(const int*) a) - (*(const int*) b);
+	return (a > b) ? a : b;
 }
 
+int compare(const void* a, const void* b);
+
+int index(int x, int* sortedArray, int n);
 
 int sumsTo(int k, int n, int N, int offset, uint8_t* res);
 

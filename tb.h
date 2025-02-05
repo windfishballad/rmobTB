@@ -21,13 +21,13 @@ extern uint64_t SECOND_RAY, THIRD_RAY, FOURTH_RAY;
 extern const uint64_t ANTIDIAGONAL;
 extern uint64_t PAWN_REGION;
 
-extern uint64_t UPRIGHTTRIANGLE, UPLEFTTRIANGLE, DOWNLEFTTRIANGLE, DOWNRIGHTTRIANGLE;
+extern uint64_t UPRIGHTTRIANGLE, UPLEFTTRIANGLE, DOWNLEFTTRIANGLE, DOWNRIGHTTRIANGLE, SHALLOW_UPRIGHT_TRIANGLE, SHALLOW_DOWNLEFT_TRIANGLE;
 
 extern const char mapping[6];
 
 extern int inverseMapping[256];
 
-extern uint32_t *combinatorialMappings2, *combinatorialMapping3, *combinatorialMappings4;
+extern uint32_t *combinatorialMappings2, *combinatorialMappings3, *combinatorialMappings4;
 extern uint32_t *inverseCombinatorialMappings2, *inverseCombinatorialMappings3, *inverseCombinatorialMappings4;
 
 extern uint32_t* genericCombinatorials[5][65];
@@ -158,6 +158,7 @@ typedef struct TBFile{
 	uint8_t nPatterns;
 } TBFile;
 
+
 extern TBFile* TBFiles[32768];
 
 extern TBFile** pawnfulFiles[5];
@@ -188,13 +189,28 @@ typedef struct TBPattern {
 	int fileKey;
 } TBPattern;
 
+
 extern TBPattern* TBPatterns[2097512];
 
 extern TBPattern** pawnfuls[5];
 extern TBPattern** pawnless[5];
 
 inline int strongerOrEqual(uint8_t materialKeyWhite[5], uint8_t materialKeyBlack[5]) {
-	for(int i=4;i>0; i--)
+	uint8_t totalMaterialKeyWhite = 0, totalMaterialKeyBlack = 0;
+
+	for(int i=0; i < 5; i++)
+	{
+		totalMaterialKeyWhite += materialKeyWhite[i];
+		totalMaterialKeyBlack += materialKeyBlack[i];
+	}
+
+	if(totalMaterialKeyWhite > totalMaterialKeyBlack)
+		return 1;
+
+	if(totalMaterialKeyWhite < totalMaterialKeyBlack)
+			return 0;
+
+	for(int i=4;i>=0; i--)
 	{
 		if(materialKeyBlack[i] > materialKeyWhite[i])
 			return 0;
@@ -209,9 +225,7 @@ inline int strongerOrEqual(uint8_t materialKeyWhite[5], uint8_t materialKeyBlack
 void initInverseMapping();
 
 
-void materialPattern(TBPattern* res, Board* b);
-
-int TBKey(Board* b);
+int TBKey(Board* b, int* flip);
 
 int FileKey(Board* b);
 
@@ -236,6 +250,8 @@ int createCombinatorials(int k,int n, int offset, uint32_t base, uint32_t tail, 
 int materialKeyIndex(const uint8_t materialKey[2][5], int8_t sumOfRanks, uint8_t sideToPlay);
 
 int materialKeyIndex2(const uint8_t materialKey[2][5]);
+
+void materialKeyIndexInverse(char* res, int index);
 
 void strToMaterialKey(char* str, uint8_t materialKey[2][5]);
 
@@ -277,6 +293,9 @@ struct threadCountLegalPositionsArguments{
 	TBPattern* pattern;
 	uint64_t nLegal;
 	uint64_t seed;
+	int* dependencies;
+	int* hitDependencies;
+	int nDependencies;
 };
 
 struct threadCountLegalPositions2Arguments{
@@ -304,6 +323,17 @@ void fillPawnPatterns();
 uint64_t (*symmetryPawnful(int s))(uint64_t);
 
 uint64_t (*symmetryPawnless(int s))(uint64_t);
+
+inline int isSymmetric(const uint8_t materialKey[2][5])
+{
+	for(int k=0; k<5; k++)
+		if(materialKey[0][k] != materialKey[1][k])
+			return 0;
+
+	return 1;
+}
+
+int dependencies(TBPattern* pattern, int* keys);
 
 
 
