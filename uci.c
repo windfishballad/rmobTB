@@ -422,7 +422,7 @@ void uciloop()
 			gettimeofday(&time, NULL);
 			int64_t now = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
 
-			for(int k=n; k<=n;k++)
+			for(int k=2; k<=n;k++)
 			{
 				printf("Cardinality %d - total pawnless %d - total pawnful %d\n", k, totalPawnlessFiles[k-2], totalPawnfulFiles[k-2]);
 				for(int j=0;j<totalPawnlessFiles[k-2];j++)

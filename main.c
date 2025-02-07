@@ -24,6 +24,7 @@ int main(int argc, char** argv) {
 	fflush(stdout);
 
 	initAttacks();
+	initZobrist();
 	initRegions();
 	initInverseMapping();
 	fillKingPatterns();

@@ -30,9 +30,13 @@ extern uint64_t rookAttacks[SQUARE_NB][4096];
 extern uint64_t rookMasks[SQUARE_NB];
 extern uint64_t betweenBB[SQUARE_NB+1][SQUARE_NB+1];
 
+
 extern const uint64_t RANK_BB[8];
 extern const uint64_t FILE_BB[8];
 
+extern uint64_t pieceZobrist[6][2][64];
+extern uint64_t epZobrist[65];
+extern uint64_t castlingZobrist[65];
 
 typedef struct Board {
 	uint64_t pieces[PIECE_NB][2];  //king, pawn, knight, bishop, rook, queen
@@ -116,6 +120,8 @@ int destination(int square, int offset[2]);
 
 void initAttacks();
 
+void initZobrist();
+
 uint64_t diagonalAttacks(int square, uint64_t occupancy);
 
 uint64_t straightAttacks(int square, uint64_t occupancy);
@@ -149,6 +155,8 @@ int attacked(Board* b, uint64_t squares, int us);
 int isBoardConsistent(Board* b); //debug function
 
 void graphicBitboard(uint64_t bitboard, char* res);
+
+uint64_t boardZobrist(Board* b);
 
 void resetMove(Move *m);
 

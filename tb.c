@@ -515,14 +515,15 @@ void materialKeyIndexInverse(char* res, int index)
 	}
 	if(sumOfRanks)
 	{
+		sumOfRanks -= 1;
 		*(ptr++) = '_';
 		if(sumOfRanks >= 10)
 		{
-			*(ptr++) = (index / 10) + '0';
-			*(ptr++) = (index % 10) + '0';
+			*(ptr++) = ((char) (sumOfRanks / 10)) + '0';
+			*(ptr++) = ((char) (sumOfRanks % 10)) + '0';
 		}
 		else
-			*(ptr++) =  index + '0';
+			*(ptr++) =  ((char) sumOfRanks) + '0';
 
 	}
 	*(ptr++) = sideToPlay ? 'b' : 'w';
@@ -1745,7 +1746,7 @@ void* threadCountLegalPositions(void* arg)
 
 			uint64_t slowIndex = data->pattern->pawnful ? boardToSlowIndexPawnful(&b2, TBFiles[data->pattern->fileKey], boardToSlowIndex) :  boardToSlowIndexPawnless(&b2, TBFiles[data->pattern->fileKey], boardToSlowIndex);
 			slowIndexToBoard(slowIndex, &b2, TBFiles[data->pattern->fileKey]);
-			if(!isEqual(&b2, &(pos.board)))
+			if((!isEqual(&b2, &(pos.board))) || (slowIndex > ((data->pattern->sideToPlay ? TBFiles[data->pattern->fileKey]->size[0] : 0) +TBFiles[data->pattern->fileKey]->size[data->pattern->sideToPlay])))
 			{
 				printf("Problem in inverse slow index mapping !\n");
 				goodSoFar = 0;
@@ -1805,7 +1806,7 @@ void* threadCountLegalPositions(void* arg)
 					newIndex = data->pattern->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
 
 					Board b3;
-					if(!indexToBoard(newIndex, &b3, TBPatterns[key], 0))
+					if((!indexToBoard(newIndex, &b3, TBPatterns[key], 0)) || (newIndex > TBPatterns[key]->nIndex))
 					{
 						printf("Problem in non-resets movegen !\n");
 						Position p;
@@ -1861,7 +1862,7 @@ void* threadCountLegalPositions(void* arg)
 					newIndex = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
 
 					Board b3;
-					if(!indexToBoard(newIndex, &b3, TBPatterns[key], 0))
+					if((!indexToBoard(newIndex, &b3, TBPatterns[key], 0)) || (newIndex > TBPatterns[key]->nIndex))
 					{
 						printf("Problem in resets movegen !\n");
 						Position p;
@@ -1908,7 +1909,7 @@ void* threadCountLegalPositions(void* arg)
 
 								newIndex = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
 
-								if(!indexToBoard(newIndex, &b3, TBPatterns[key], 0))
+								if((!indexToBoard(newIndex, &b3, TBPatterns[key], 0)) || (newIndex > TBPatterns[key]->nIndex))
 								{
 									printf("Problem in resets movegen after ep !\n");
 									Position p;
@@ -2063,18 +2064,19 @@ void countLegalPositions(TBPattern* pattern)
 
 
 
-	printf("Looping through unhit dependencies : \n");
+
+	//printf("Looping through unhit dependencies : \n");
 
 	for(int i = 0; i < nDependencies; i++)
 	{
 		if(!hitDependencies[i])
 		{
-			printf("Problem ! Unhit dependency : %s \n", TBPatterns[dependencyKeys[i]]->pattern);
+			printf("Problem ! Unhit dependency : %s %s \n", pattern->pattern, TBPatterns[dependencyKeys[i]]->pattern);
 		}
 	}
 
 
-	printf("Work completed\n");
+	//printf("Work completed\n");
 
 
 
@@ -2697,6 +2699,7 @@ int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be lo
 	}
 
 
+
 	//capturing a pawn
 	if(pattern->materialKey[1-pattern->sideToPlay][0])
 	{
@@ -2744,8 +2747,10 @@ int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be lo
 		}
 	}
 
+	qsort(keys, count, sizeof(int), compare);
+
 	//pawn captures pawn
-	if(pattern->materialKey[1-pattern->sideToPlay][0] && pattern->materialKey[1-pattern->sideToPlay][0])
+	if(pattern->materialKey[1-pattern->sideToPlay][0] && pattern->materialKey[pattern->sideToPlay][0] && (pattern->sumOfRanks >=4) && (pattern->sumOfRanks < (5*pattern->pawnful - 5)))
 	{
 		uint8_t newKey[2][5];
 		memcpy(newKey, pattern->materialKey, 10*sizeof(uint8_t));
@@ -2753,21 +2758,33 @@ int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be lo
 
 		if(isSymmetric(newKey))
 		{
-			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) ; k++)
-				keys[count++]=materialKeyIndex(newKey, 1 + pattern->sumOfRanks - k, 0);
+			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((1+pattern->sumOfRanks-k)>=0) & (k < 6) ; k++)
+			{
+				int addKey = materialKeyIndex(newKey, 1 + pattern->sumOfRanks - k, 0);
+				if(index(addKey,keys,count) < 0)
+					keys[count++]=addKey;
+			}
 		}
 		else if(strongerOrEqual(newKey[0],newKey[1]))
 		{
-			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) & ((pattern->sumOfRanks-k) <= ((pattern->pawnful-1)*5)) ; k++)
-							keys[count++]=materialKeyIndex(newKey, 1 + pattern->sumOfRanks - k, 1 - pattern->sideToPlay);
+			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) & ((1+pattern->sumOfRanks-k) <= ((pattern->pawnful-1)*5)) ; k++)
+			{
+				int addKey = materialKeyIndex(newKey, 1 + pattern->sumOfRanks - k, 1-pattern->sideToPlay);
+				if(index(addKey,keys,count) < 0)
+					keys[count++]=addKey;
+			}
 		}
 		else
 		{
 			uint8_t newNewKey[2][5];
 			memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
 			memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
-			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) & ((pattern->sumOfRanks-k) <= ((pattern->pawnful-1)*5)) ; k++)
-				keys[count++]=materialKeyIndex(newNewKey, 1 +pattern->sumOfRanks - k, pattern->sideToPlay);
+			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) & ((1+pattern->sumOfRanks-k) <= ((pattern->pawnful-1)*5)) ; k++)
+			{
+				int addKey = materialKeyIndex(newNewKey, 1 + pattern->sumOfRanks - k, pattern->sideToPlay);
+				if(index(addKey,keys,count) < 0)
+					keys[count++]=addKey;
+			}
 		}
 
 
@@ -2776,26 +2793,31 @@ int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be lo
 
 
 	//letting a pawn go en passant then it being captured.
-	if(pattern->materialKey[pattern->sideToPlay][0] && pattern->materialKey[1 - pattern->sideToPlay][0] && (pattern->sumOfRanks < (5*pattern->pawnful - 4))) //one pawn has to be on rank 0
+	if(pattern->materialKey[pattern->sideToPlay][0] && pattern->materialKey[1 - pattern->sideToPlay][0] && (pattern->sumOfRanks >=3) && (pattern->sumOfRanks < (5*pattern->pawnful - 6))) //one pawn has to be on rank 0 and one on rank 3
 	{
 		uint8_t newKey[2][5];
 		memcpy(newKey, pattern->materialKey, 10*sizeof(uint8_t));
 		newKey[pattern->sideToPlay][0]-=1;
-		keys[count++] = materialKeyIndex(newKey, pattern->sumOfRanks + 1, pattern->sideToPlay);
 		if(isSymmetric(newKey))
 		{
-			keys[count++] = materialKeyIndex(newKey, pattern->sumOfRanks + 1, 0);
+			int addKey = materialKeyIndex(newKey, 1 + pattern->sumOfRanks, pattern->sideToPlay);
+			if(index(addKey,keys,count) < 0)
+				keys[count++] =addKey;
 		}
 		else if(strongerOrEqual(newKey[0],newKey[1]))
 		{
-			keys[count++] = materialKeyIndex(newKey, pattern->sumOfRanks + 1, pattern->sideToPlay);
+			int addKey = materialKeyIndex(newKey, 1 + pattern->sumOfRanks, pattern->sideToPlay);
+			if(index(addKey,keys,count) < 0)
+				keys[count++] =addKey;
 		}
 		else
 		{
 			uint8_t newNewKey[2][5];
 			memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
 			memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
-			keys[count++]=materialKeyIndex(newNewKey, pattern->sumOfRanks + 1, 1 - pattern->sideToPlay);
+			int addKey = materialKeyIndex(newNewKey, 1 + pattern->sumOfRanks, 1-pattern->sideToPlay);
+			if(index(addKey,keys,count) < 0)
+				keys[count++] =addKey;
 		}
 	}
 
@@ -2935,6 +2957,17 @@ int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be lo
 
 	qsort(keys, count, sizeof(int), compare);
 
+
+	/*
+	printf("Working on file : %s ; Dependencies : ", pattern->pattern);
+	for(int i=0; i<count; i++)
+	{
+		char response[20];
+		materialKeyIndexInverse(response, keys[i]);
+		printf("%s ; ",response);
+	}
+	printf("\n");
+	*/
 
 	return count;
 }

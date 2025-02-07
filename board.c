@@ -43,7 +43,9 @@ const char Pieces[12] = "KPNBRQkpnbrq";
 
 const char startPosFen[] = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 -g20.5";
 
-
+uint64_t pieceZobrist[6][2][64];
+uint64_t epZobrist[65];
+uint64_t castlingZobrist[65];
 
 int destination(int square, int offset[2]) {
 
@@ -1140,6 +1142,49 @@ uint64_t applyBBSymmetry(uint64_t bb, int (*symmetry)(int))
 
 	while(bb)
 		res |= squareToSquareBB(symmetry(pop_lsb(&bb)));
+
+	return res;
+}
+
+void initZobrist()
+{
+	uint64_t seed = 15415827674861557125uLL;
+
+	for(int i=0; i<6; i++)
+		for(int j=0; j<2;j++)
+			for(int s=0;s<64;s++)
+			{
+				seed=rand64(seed);
+				pieceZobrist[i][j][s]=seed;
+			}
+
+	for(int i=0; i<65; i++)
+	{
+		seed=rand64(seed);
+		epZobrist[i]=seed;
+		seed=rand64(seed);
+		castlingZobrist[i]=seed;
+	}
+}
+
+uint64_t boardZobrist(Board* board)
+{
+	uint64_t res = pieceZobrist[0][0][squareBBToSquare(board->pieces[0][0])] ^ pieceZobrist[0][0][squareBBToSquare(board->pieces[0][1])];
+	for(int i=1;i<6;i++)
+		for(int j=0;j<2;j++)
+		{
+			uint64_t bb = board->pieces[i][j];
+			while(bb)
+			{
+				res ^= pieceZobrist[i][j][pop_lsb(&bb)];
+			}
+		}
+
+	res ^= epZobrist[ctz(board->epSquare)];
+
+	uint64_t bb = board->castlingRooks;
+	while(bb)
+		res ^= castlingZobrist[pop_lsb(&bb)];
 
 	return res;
 }
