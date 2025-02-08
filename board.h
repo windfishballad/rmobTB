@@ -321,12 +321,19 @@ static inline int isEqual(Board* b, Board* b2)
 
 }
 
+static inline void boardInit(Board* b)
+{
+	b->epSquare = 0;
+	b->castlingRooks = 0;
+}
+
 
 static inline void copyBoard(Board* b, Board* b2)
 {
 	b2->us = b->us;
 	b2->checkers = b->checkers;
 	b2->epSquare = b->epSquare;
+	b2->castlingRooks = b->castlingRooks;
 	for(int i=0; i<2; i++)
 	{
 		b2->allPieces[i] = b->allPieces[i];

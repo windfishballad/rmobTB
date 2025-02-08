@@ -575,6 +575,7 @@ void completeTBPattern(TBPattern* res)
 		res->pawnPatternSize = pawnPatternsSize[res->pawnful - 1][res->materialKey[1][0]][res->sumOfRanks];
 	}
 
+	res->touched=0;
 
 
 }
@@ -1703,7 +1704,6 @@ void* threadCountLegalPositions(void* arg)
 {
 	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) arg;
 	Position pos;
-	Move moves[256];
 	int goodSoFar = 1;
 
 	for(uint64_t i=data->startIndex; goodSoFar && (i<data->startIndex+data->nPositions); i++)
@@ -1711,13 +1711,13 @@ void* threadCountLegalPositions(void* arg)
 		if(indexToBoard(i, &(pos.board), data->pattern, 0))
 		{
 			data->nLegal+=1;
+			data->goodIndex[i] = 1;
+
+
 
 			//From here integrity testing starts; comment out if just want to count legal
 
-
-
 			Board b2;
-			int flip;
 
 
 			copyBoard(&(pos.board), &b2);
@@ -1751,25 +1751,64 @@ void* threadCountLegalPositions(void* arg)
 				printf("Problem in inverse slow index mapping !\n");
 				goodSoFar = 0;
 			}
+		}
+
+	}
 
 
+	return NULL;
+}
+
+void* threadCheckStability(void* arg)
+{
+
+	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) arg;
+	Position pos;
+	Move moves[256];
+	int goodSoFar = 1;
+
+	for(uint64_t i=data->startIndex; goodSoFar && (i<data->startIndex+data->nPositions); i++)
+	{
+		if(data->goodIndex[i])
+		{
+			indexToBoard(i, &(pos.board), data->pattern, 1);
+
+			Board b;
+
+			copyBoard(&(pos.board),&b);
+
+			int nonResets = -1;
+			int resets = -1;
 
 			//Test of stability by movegen
-
 
 
 			//Non-resets
 
 
-
 			data->seed = rand64(data->seed);
-			s = data->pattern->pawnful ? (data->seed % 2) : (data->seed % 8);
-			symmetry = data->pattern->pawnful ? symmetryPawnful(s) : symmetryPawnless(s);
+			int s = data->pattern->pawnful ? (data->seed % 2) : (data->seed % 8);
+
+
+			uint64_t (*symmetry)(uint64_t) = (data->pattern->pawnful ? symmetryPawnful(s) : symmetryPawnless(s));
+			int flip=0;
+
+			Board b2;
+
+			copyBoard(&b,&(pos.board));
 
 			applySymmetry2(&(pos.board), symmetry);
 
 
 			int nMoves = generate_non_resets(&(pos.board), moves);
+
+			data->cumNonResets += nMoves;
+			uint8_t nLegal = (uint8_t) nMoves;
+
+			if((nonResets > -1) && (nMoves != nonResets))
+				printf("Problem after symmetry non reset");
+			else
+				nonResets = nMoves;
 
 			for(int m = 0; goodSoFar & (m < nMoves); m++)
 			{
@@ -1781,11 +1820,15 @@ void* threadCountLegalPositions(void* arg)
 
 					if(data->pattern->symmetric)
 					{
+						if(!flip)
+							printf("Problem with flip @1\n");
 						inverseColors(&(pos.board),&b2);
 						key = materialKeyIndex(data->pattern->materialKey, data->pattern->sumOfRanks, data->pattern->sideToPlay);
 					}
 					else
 					{
+						if(flip)
+							printf("Problem with flip @2");
 						copyBoard(&(pos.board),&b2);
 						key = materialKeyIndex(data->pattern->materialKey, data->pattern->sumOfRanks, 1 - data->pattern->sideToPlay);
 					}
@@ -1794,7 +1837,7 @@ void* threadCountLegalPositions(void* arg)
 
 
 
-					if((key != newTBKey) ||(key != TBKey(&b2,&flip)))
+					if((key != newTBKey) ||(key != TBKey(&b2,&flip)) || flip)
 					{
 							printf("Problem with TB Key: %s - %s - %d -%d - %d - %d \n", data->pattern->pattern, TBPatterns[key]->pattern, key, newTBKey, key&31, newTBKey&31);
 							goodSoFar = 0;
@@ -1803,16 +1846,58 @@ void* threadCountLegalPositions(void* arg)
 
 
 
-					newIndex = data->pattern->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
+					uint64_t newIndex = data->pattern->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
 
 					Board b3;
-					if((!indexToBoard(newIndex, &b3, TBPatterns[key], 0)) || (newIndex > TBPatterns[key]->nIndex))
+
+					if(newIndex > TBPatterns[key]->nIndex)
+					{
+						printf("Invalid index in non-resets movegen !|n");
+						goodSoFar = 0;
+					}
+
+					if(goodSoFar && indexToBoard(newIndex, &b3,TBPatterns[key], 0))
+					{
+
+						int isKnownBoard = 0;
+						int maxSymmetry = TBPatterns[key]->pawnful ? 2 : 8;
+						for(int sym=0; sym< maxSymmetry; sym++)
+						{
+							Board b4;
+							copyBoard(&b3, &b4);
+							symmetry = TBPatterns[key]->pawnful ? symmetryPawnful(sym) : symmetryPawnless(sym);
+							applySymmetry2(&b4, symmetry);
+							if(isEqual(&b4, &b2))
+							{
+								isKnownBoard = 1;
+								break;
+							}
+						}
+						if(!isKnownBoard)
+						{
+							char response[1000];
+							Position p;
+							printf("Issue with unknown board after non-reset\n");
+							memcpy(&(p.board), &b2, sizeof(Board));
+							posToFen(&p, 1, response);
+							printf("%s\n\n", response);
+							memcpy(&(p.board), &b3, sizeof(Board));
+							posToFen(&p, 1, response);
+							printf("%s\n\n", response);
+							goodSoFar=0;
+						}
+
+					}
+					else
 					{
 						printf("Problem in non-resets movegen !\n");
 						Position p;
-						indexToBoard2(newIndex, &b3, TBPatterns[key], 0);
+						printf("%d\n", indexToBoard2(newIndex, &b3, TBPatterns[key], 0));
 						char response[1000];
 						memcpy(&(p.board), &b2, sizeof(Board));
+						posToFen(&p, 1, response);
+						printf("%s\n\n", response);
+						memcpy(&(p.board), &b3, sizeof(Board));
 						posToFen(&p, 1, response);
 						printf("%s\n\n", response);
 						goodSoFar = 0;
@@ -1828,6 +1913,16 @@ void* threadCountLegalPositions(void* arg)
 
 			nMoves = generate_resets(&(pos.board), moves);
 
+			data->cumResets += nMoves;
+			nLegal += (uint8_t) nMoves;
+			data->maxLegal = (uint8_t) max(data->maxLegal, nLegal);
+
+
+			if((resets > -1) && (nMoves != resets))
+				printf("Problem after symmetry resets");
+			else
+				resets = nMoves;
+
 			for(int m=0; goodSoFar & (m < nMoves); m++)
 			{
 				int key;
@@ -1835,7 +1930,7 @@ void* threadCountLegalPositions(void* arg)
 				if(makeMove(&(pos.board), &moves[m]))
 				{
 					key = TBKey(&(pos.board), &flip);
-					int there = index(key, data->dependencies, data->nDependencies);
+					int there = find_index(key, data->dependencies, data->nDependencies);
 					if(there < 0)
 					{
 						printf("Problem with unloaded dependency - %d\n", flip);
@@ -1859,16 +1954,60 @@ void* threadCountLegalPositions(void* arg)
 						copyBoard(&(pos.board),&b2);
 					}
 
-					newIndex = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
+
+					b2.epSquare = 0;
+
+					uint64_t newIndex = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
 
 					Board b3;
-					if((!indexToBoard(newIndex, &b3, TBPatterns[key], 0)) || (newIndex > TBPatterns[key]->nIndex))
+					if(newIndex > TBPatterns[key]->nIndex)
 					{
-						printf("Problem in resets movegen !\n");
+						printf("Invalid index in reset movegen !|n");
+						goodSoFar = 0;
+					}
+
+					if(goodSoFar && indexToBoard(newIndex, &b3,TBPatterns[key], 0))
+					{
+
+						int isKnownBoard = 0;
+						int maxSymmetry = TBPatterns[key]->pawnful ? 2 : 8;
+						for(int sym=0; sym< maxSymmetry; sym++)
+						{
+							Board b4;
+							copyBoard(&b3, &b4);
+							symmetry = TBPatterns[key]->pawnful ? symmetryPawnful(sym) : symmetryPawnless(sym);
+							applySymmetry2(&b4, symmetry);
+							if(isEqual(&b4, &b2))
+							{
+								isKnownBoard = 1;
+								break;
+							}
+						}
+						if(!isKnownBoard)
+						{
+							char response[1000];
+							Position p;
+							printf("Issue with unknown board after reset\n");
+							memcpy(&(p.board), &b2, sizeof(Board));
+							posToFen(&p, 1, response);
+							printf("%s\n\n", response);
+							memcpy(&(p.board), &b3, sizeof(Board));
+							posToFen(&p, 1, response);
+							printf("%s\n\n", response);
+							goodSoFar=0;
+						}
+
+					}
+					else
+					{
+						printf("Problem in reset movegen !\n");
 						Position p;
-						indexToBoard2(newIndex, &b3, TBPatterns[key], 0);
+						printf("%d\n", indexToBoard2(newIndex, &b3, TBPatterns[key], 0));
 						char response[1000];
 						memcpy(&(p.board), &b2, sizeof(Board));
+						posToFen(&p, 1, response);
+						printf("%s\n\n", response);
+						memcpy(&(p.board), &b3, sizeof(Board));
 						posToFen(&p, 1, response);
 						printf("%s\n\n", response);
 						goodSoFar = 0;
@@ -1885,7 +2024,7 @@ void* threadCountLegalPositions(void* arg)
 							if(makeMove(&(pos.board), &epMoves[mep]))
 							{
 								key = TBKey(&(pos.board), &flip);
-								there = index(key, data->dependencies, data->nDependencies);
+								there = find_index(key, data->dependencies, data->nDependencies);
 								if(there < 0)
 								{
 									printf("Problem with unloaded dependency after ep \n");
@@ -1909,18 +2048,59 @@ void* threadCountLegalPositions(void* arg)
 
 								newIndex = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
 
-								if((!indexToBoard(newIndex, &b3, TBPatterns[key], 0)) || (newIndex > TBPatterns[key]->nIndex))
+								if(newIndex > TBPatterns[key]->nIndex)
 								{
-									printf("Problem in resets movegen after ep !\n");
+									printf("Invalid index in ep movegen !|n");
+									goodSoFar = 0;
+								}
+
+								if(goodSoFar && indexToBoard(newIndex, &b3,TBPatterns[key], 0))
+								{
+
+									int isKnownBoard = 0;
+									int maxSymmetry = TBPatterns[key]->pawnful ? 2 : 8;
+									for(int sym=0; sym< maxSymmetry; sym++)
+									{
+										Board b4;
+										copyBoard(&b3, &b4);
+										symmetry = TBPatterns[key]->pawnful ? symmetryPawnful(sym) : symmetryPawnless(sym);
+										applySymmetry2(&b4, symmetry);
+										if(isEqual(&b4, &b2))
+										{
+											isKnownBoard = 1;
+											break;
+										}
+									}
+									if(!isKnownBoard)
+									{
+										char response[1000];
+										Position p;
+										printf("Issue with unknown board after ep\n");
+										memcpy(&(p.board), &b2, sizeof(Board));
+										posToFen(&p, 1, response);
+										printf("%s\n\n", response);
+										memcpy(&(p.board), &b3, sizeof(Board));
+										posToFen(&p, 1, response);
+										printf("%s\n\n", response);
+										goodSoFar=0;
+									}
+
+								}
+								else
+								{
+									printf("Problem in ep movegen !\n");
 									Position p;
-									indexToBoard2(newIndex, &b3, TBPatterns[key], 0);
+									printf("%d\n", indexToBoard2(newIndex, &b3, TBPatterns[key], 0));
 									char response[1000];
 									memcpy(&(p.board), &b2, sizeof(Board));
 									posToFen(&p, 1, response);
 									printf("%s\n\n", response);
+									memcpy(&(p.board), &b3, sizeof(Board));
+									posToFen(&p, 1, response);
+									printf("%s\n\n", response);
 									goodSoFar = 0;
 
-								}
+													}
 
 								undoMove(&(pos.board), &epMoves[mep]);
 							}
@@ -1931,11 +2111,12 @@ void* threadCountLegalPositions(void* arg)
 				}
 
 			}
-
-
-
-
 		}
+
+
+
+
+
 	}
 
 	return NULL;
@@ -2004,22 +2185,26 @@ void countLegalPositions(TBPattern* pattern)
 	int* hitDependencies = (int*) malloc(100 * sizeof(int));
 	memset(hitDependencies, 0, 100* sizeof(int));
 
+	uint8_t* goodIndex = (uint8_t*) malloc(pattern->nIndex * sizeof(uint8_t));
 
+
+	memset(goodIndex, 0, pattern->nIndex * sizeof(uint8_t));
 
 	int nDependencies = dependencies(pattern, dependencyKeys);
 
-	/*
-
-	printf("Working of file : %s ; %d dependencies : \n", pattern->pattern, nDependencies);
 
 
 	for(int i = 0; i < nDependencies; i++)
 	{
-		printf("%s ;", TBPatterns[dependencyKeys[i]]->pattern);
+		if(!TBPatterns[dependencyKeys[i]]->touched)
+		{
+			printf("Problem with untouched dependency ; %s - %s\n", pattern->pattern, TBPatterns[dependencyKeys[i]]->pattern);
+		}
 	}
-	printf("\n");
-	*/
 
+
+
+	uint64_t initialSeed = 1208638851163104656uLL;
 
 	uint64_t indexPerThread = pattern->nIndex/nThreads;
 	uint64_t residual = pattern->nIndex % nThreads;
@@ -2030,10 +2215,14 @@ void countLegalPositions(TBPattern* pattern)
 		(data+i)->nPositions = indexPerThread + 1;
 		(data+i)->pattern = pattern;
 		(data+i)->nLegal=0;
-		(data+i)->seed = i;
+		(data+i)->seed = initialSeed + i;
 		(data+i)->dependencies = dependencyKeys;
 		(data+i)->hitDependencies = hitDependencies;
 		(data+i)->nDependencies = nDependencies;
+		(data+i)->goodIndex = goodIndex;
+		(data+i)->cumResets = 0;
+		(data+i)->cumNonResets = 0;
+		(data+i)->maxLegal = 0;
 	}
 	for(uint64_t i=residual; i < (uint64_t) nThreads; i++)
 	{
@@ -2041,10 +2230,14 @@ void countLegalPositions(TBPattern* pattern)
 		(data+i)->nPositions = indexPerThread;
 		(data+i)->pattern = pattern;
 		(data+i)->nLegal=0;
-		(data+i)->seed = i;
+		(data+i)->seed = initialSeed + i;
 		(data+i)->dependencies = dependencyKeys;
 		(data+i)->hitDependencies = hitDependencies;
 		(data+i)->nDependencies = nDependencies;
+		(data+i)->goodIndex = goodIndex;
+		(data+i)->cumResets = 0;
+		(data+i)->cumNonResets = 0;
+		(data+i)->maxLegal = 0;
 	}
 
 	for(int i=0;i<nThreads;i++)
@@ -2062,11 +2255,29 @@ void countLegalPositions(TBPattern* pattern)
 		pattern->nLegal += (data+i)->nLegal;
 	}
 
+	/*
+	for(int i=0;i<nThreads;i++)
+	{
+		pthread_create(threads+i, NULL, threadCheckStability, (void*) (data+i));
+	}
 
+	for(int i=0;i<nThreads;i++)
+	{
+		pthread_join(threads[i], NULL);
+	}
+	*/
+	pattern->maxLegal=0;
+	for(int i=0; i<nThreads;i++)
+	{
+		pattern->cumResets += (data+i)->cumResets;
+		pattern->cumNonResets += (data+i)->cumNonResets;
+		pattern->maxLegal = (uint8_t) max(pattern->maxLegal, (data+i)->maxLegal);
+	}
 
 
 	//printf("Looping through unhit dependencies : \n");
 
+	/*
 	for(int i = 0; i < nDependencies; i++)
 	{
 		if(!hitDependencies[i])
@@ -2074,18 +2285,19 @@ void countLegalPositions(TBPattern* pattern)
 			printf("Problem ! Unhit dependency : %s %s \n", pattern->pattern, TBPatterns[dependencyKeys[i]]->pattern);
 		}
 	}
-
+	*/
 
 	//printf("Work completed\n");
 
 
-
+	pattern->touched = 1;
 
 
 	free(threads);
 	free(data);
 	free(dependencyKeys);
 	free(hitDependencies);
+	free(goodIndex);
 
 }
 
@@ -2093,11 +2305,17 @@ void countLegalPositions2(TBFile* file)
 {
 	file->nLegal[0] = 0;
 	file->nLegal[1] = 0;
+	memset(file->maxLegal,0, 2*sizeof(uint8_t));
+	memset(file->cumResets,0, 2*sizeof(uint64_t));
+	memset(file->cumNonResets,0, 2*sizeof(uint64_t));
 
 	for(int i=0; i< file->nPatterns; i++)
 	{
 		countLegalPositions(TBPatterns[file->patternKeys[i]]);
 		file->nLegal[TBPatterns[file->patternKeys[i]]->sideToPlay] += TBPatterns[file->patternKeys[i]]->nLegal;
+		file->cumResets[TBPatterns[file->patternKeys[i]]->sideToPlay] += TBPatterns[file->patternKeys[i]]->cumResets;
+		file->cumNonResets[TBPatterns[file->patternKeys[i]]->sideToPlay] += TBPatterns[file->patternKeys[i]]->cumNonResets;
+		file->maxLegal[TBPatterns[file->patternKeys[i]]->sideToPlay]  = (uint8_t) max(file->maxLegal[TBPatterns[file->patternKeys[i]]->sideToPlay], TBPatterns[file->patternKeys[i]]->maxLegal);
 	}
 }
 
@@ -2619,6 +2837,8 @@ uint64_t (*symmetryPawnless(int s))(uint64_t)
 {
 	switch(s)
 	{
+	case 0:
+		return bbIdentity;
 	case 1:
 		return bbFlipHorizontal;
 	case 2:
@@ -2631,11 +2851,9 @@ uint64_t (*symmetryPawnless(int s))(uint64_t)
 		return bbRotate90;
 	case 6:
 		return bbRotate180;
-	case 7:
-		return bbRotate270;
 	}
 
-	return bbIdentity;
+	return bbRotate270;
 }
 
 int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be loaded to capture resets from current pattern
@@ -2761,7 +2979,7 @@ int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be lo
 			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((1+pattern->sumOfRanks-k)>=0) & (k < 6) ; k++)
 			{
 				int addKey = materialKeyIndex(newKey, 1 + pattern->sumOfRanks - k, 0);
-				if(index(addKey,keys,count) < 0)
+				if(find_index(addKey,keys,count) < 0)
 					keys[count++]=addKey;
 			}
 		}
@@ -2770,7 +2988,7 @@ int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be lo
 			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) & ((1+pattern->sumOfRanks-k) <= ((pattern->pawnful-1)*5)) ; k++)
 			{
 				int addKey = materialKeyIndex(newKey, 1 + pattern->sumOfRanks - k, 1-pattern->sideToPlay);
-				if(index(addKey,keys,count) < 0)
+				if(find_index(addKey,keys,count) < 0)
 					keys[count++]=addKey;
 			}
 		}
@@ -2782,7 +3000,7 @@ int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be lo
 			for(int k=max_int(0 , pattern->sumOfRanks - (pattern->pawnful-1)*5); ((pattern->sumOfRanks-k)>=0) & (k < 6) & ((1+pattern->sumOfRanks-k) <= ((pattern->pawnful-1)*5)) ; k++)
 			{
 				int addKey = materialKeyIndex(newNewKey, 1 + pattern->sumOfRanks - k, pattern->sideToPlay);
-				if(index(addKey,keys,count) < 0)
+				if(find_index(addKey,keys,count) < 0)
 					keys[count++]=addKey;
 			}
 		}
@@ -2801,13 +3019,13 @@ int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be lo
 		if(isSymmetric(newKey))
 		{
 			int addKey = materialKeyIndex(newKey, 1 + pattern->sumOfRanks, pattern->sideToPlay);
-			if(index(addKey,keys,count) < 0)
+			if(find_index(addKey,keys,count) < 0)
 				keys[count++] =addKey;
 		}
 		else if(strongerOrEqual(newKey[0],newKey[1]))
 		{
 			int addKey = materialKeyIndex(newKey, 1 + pattern->sumOfRanks, pattern->sideToPlay);
-			if(index(addKey,keys,count) < 0)
+			if(find_index(addKey,keys,count) < 0)
 				keys[count++] =addKey;
 		}
 		else
@@ -2816,7 +3034,7 @@ int dependencies(TBPattern* pattern, int* keys) //Tablebases that needs to be lo
 			memcpy(newNewKey[0],newKey[1], 5 * sizeof(uint8_t));
 			memcpy(newNewKey[1],newKey[0], 5 * sizeof(uint8_t));
 			int addKey = materialKeyIndex(newNewKey, 1 + pattern->sumOfRanks, 1-pattern->sideToPlay);
-			if(index(addKey,keys,count) < 0)
+			if(find_index(addKey,keys,count) < 0)
 				keys[count++] =addKey;
 		}
 	}

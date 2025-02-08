@@ -1060,6 +1060,7 @@ void inverseColors(Board* b, Board* newBoard)
 	}
 	newBoard->checkers = bbFlipVertical(b->checkers);
 	newBoard->castlingRooks = bbFlipVertical(b->castlingRooks);
+	newBoard->epSquare = bbFlipVertical(b->epSquare);
 }
 
 int checkLegal(Board* board)
@@ -1120,6 +1121,7 @@ void applySymmetry(Board* b, int (*symmetry)(int))
 
 
 	b->checkers = applyBBSymmetry(b->checkers, symmetry);
+
 }
 
 void applySymmetry2(Board* b, uint64_t (*symmetry)(uint64_t))

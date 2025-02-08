@@ -58,7 +58,7 @@ inline int max_int(int a, int b)
 
 int compare(const void* a, const void* b);
 
-int index(int x, int* sortedArray, int n);
+int find_index(int x, int* sortedArray, int n);
 
 int sumsTo(int k, int n, int N, int offset, uint8_t* res);
 
@@ -68,5 +68,9 @@ inline uint64_t rand64(uint64_t s) {
         return s * 2685821657736338717LL;
 }
 
+inline uint64_t mul_hi64(uint64_t a, uint64_t b) {
+
+	return ((unsigned __int128) a) * ((unsigned __int128) b) >> 64;
+}
 
 #endif /* TYPES_H_ */

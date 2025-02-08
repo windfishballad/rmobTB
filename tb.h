@@ -156,6 +156,10 @@ typedef struct TBFile{
 	TBStats stats[2];
 	int* patternKeys;
 	uint8_t nPatterns;
+	uint64_t cumResets[2];
+	uint64_t cumNonResets[2];
+	uint8_t maxLegal[2];
+
 } TBFile;
 
 
@@ -186,7 +190,11 @@ typedef struct TBPattern {
 	uint64_t pawnPatternMask;
 	uint32_t kingPatternSize;
 	uint32_t pawnPatternSize;
+	uint64_t cumResets;
+	uint64_t cumNonResets;
+	uint8_t maxLegal;
 	int fileKey;
+	int touched;
 } TBPattern;
 
 
@@ -296,6 +304,10 @@ struct threadCountLegalPositionsArguments{
 	int* dependencies;
 	int* hitDependencies;
 	int nDependencies;
+	uint8_t* goodIndex;
+	uint64_t cumResets;
+	uint64_t cumNonResets;
+	uint8_t maxLegal;
 };
 
 struct threadCountLegalPositions2Arguments{
@@ -307,6 +319,8 @@ struct threadCountLegalPositions2Arguments{
 };
 
 void* threadCountLegalPositions(void* arg);
+
+void* threadCheckStability(void* arg);
 
 void* threadCountLegalPositions2(void* arg);
 
