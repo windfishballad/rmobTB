@@ -129,14 +129,7 @@ inline void setNmoves(int index, uint8_t nMoves, TBEntry* entry)
 uint32_t combinatorial(int k, int n);
 uint32_t power(int k, int n);
 
-typedef struct TBStats
-{
-	int8_t* rMobScores;
-	uint64_t positionsPerScore;
-	rMobScore* fullScores;
-	uint64_t* positionsPerFullScore;
-	char** sampleFenPerScore;
-} TBStats;
+
 
 typedef struct TBFile{
 	uint8_t materialKey[2][5];
@@ -153,7 +146,6 @@ typedef struct TBFile{
 	uint32_t* kingPatternIndex[2];
 	uint32_t* inverseKingPatternIndex[2];
 	uint64_t kingPatternSize[2][4];
-	TBStats stats[2];
 	int* patternKeys;
 	uint8_t nPatterns;
 	uint64_t cumResets[2];

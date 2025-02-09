@@ -370,13 +370,13 @@ void uciloop()
 					maxFastIndex = (*(pawnlessFiles[k-2]+j))->nFastIndex > maxFastIndex ? (*(pawnlessFiles[k-2]+j))->nFastIndex : maxFastIndex;
 					countLegalPositions2(*(pawnlessFiles[k-2]+j));
 					printf("Number of legal positions White to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nLegal[0]);
-					//printf("Number of non-reset moves White to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->cumNonResets[0]);
-					//printf("Number of reset moves White to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->cumResets[0]);
-					//printf("Max legal moves White to Play: %" PRIu8 "\n", (*(pawnlessFiles[k-2]+j))->maxLegal[0]);
+					printf("Number of non-reset moves White to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->cumNonResets[0]);
+					printf("Number of reset moves White to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->cumResets[0]);
+					printf("Max legal moves White to Play: %" PRIu8 "\n", (*(pawnlessFiles[k-2]+j))->maxLegal[0]);
 					printf("Number of legal positions Black to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->nLegal[1]);
-					//printf("Number of non-reset moves Black to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->cumNonResets[1]);
-					//printf("Number of reset moves Black to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->cumResets[1]);
-					//printf("Max legal moves Black to Play: %" PRIu8 "\n", (*(pawnlessFiles[k-2]+j))->maxLegal[1]);
+					printf("Number of non-reset moves Black to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->cumNonResets[1]);
+					printf("Number of reset moves Black to Play: %" PRIu64 "\n", (*(pawnlessFiles[k-2]+j))->cumResets[1]);
+					printf("Max legal moves Black to Play: %" PRIu8 "\n", (*(pawnlessFiles[k-2]+j))->maxLegal[1]);
 					uint64_t newLegal = (*(pawnlessFiles[k-2]+j))->nLegal[0]+(*(pawnlessFiles[k-2]+j))->nLegal[1];
 					totalLegal += newLegal;
 					maxLegal =  newLegal > maxLegal ? newLegal : maxLegal;
@@ -395,13 +395,13 @@ void uciloop()
 					maxFastIndex = (*(pawnfulFiles[k-2]+j))->nFastIndex > maxFastIndex ? (*(pawnfulFiles[k-2]+j))->nFastIndex : maxFastIndex;
 					countLegalPositions2(*(pawnfulFiles[k-2]+j));
 					printf("Number of legal positions White to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->nLegal[0]);
-					//printf("Number of non-reset moves White to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->cumNonResets[0]);
-					//printf("Number of reset moves White to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->cumResets[0]);
-					//printf("Max legal moves White to Play: %" PRIu8 "\n", (*(pawnfulFiles[k-2]+j))->maxLegal[0]);
+					printf("Number of non-reset moves White to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->cumNonResets[0]);
+					printf("Number of reset moves White to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->cumResets[0]);
+					printf("Max legal moves White to Play: %" PRIu8 "\n", (*(pawnfulFiles[k-2]+j))->maxLegal[0]);
 					printf("Number of legal positions Black to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->nLegal[1]);
-					//printf("Number of non-reset moves Black to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->cumNonResets[1]);
-					//printf("Number of reset moves Black to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->cumResets[1]);
-					//printf("Max legal moves Black to Play: %" PRIu8 "\n", (*(pawnfulFiles[k-2]+j))->maxLegal[1]);
+					printf("Number of non-reset moves Black to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->cumNonResets[1]);
+					printf("Number of reset moves Black to Play: %" PRIu64 "\n", (*(pawnfulFiles[k-2]+j))->cumResets[1]);
+					printf("Max legal moves Black to Play: %" PRIu8 "\n", (*(pawnfulFiles[k-2]+j))->maxLegal[1]);
 					uint64_t newLegal = (*(pawnfulFiles[k-2]+j))->nLegal[0]+(*(pawnfulFiles[k-2]+j))->nLegal[1];
 					totalLegal += newLegal;
 					maxLegal =  newLegal > maxLegal ? newLegal : maxLegal;
@@ -430,9 +430,9 @@ void uciloop()
 			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
 			printf("Max indices: %" PRIu64 "\n", maxFastIndex);
 			printf("Max legal positions: %" PRIu64 "\n", maxLegal);
-			//printf("Max legal moves: %" PRIu64 "\n", maxLegalMoves);
-			//printf("Total resets: %" PRIu64 "\n", totalResetMoves);
-			//printf("Total non-resets: %" PRIu64 "\n", totalNonResetMoves);
+			printf("Max legal moves: %" PRIu64 "\n", maxLegalMoves);
+			printf("Total resets: %" PRIu64 "\n", totalResetMoves);
+			printf("Total non-resets: %" PRIu64 "\n", totalNonResetMoves);
 		}
 		if(strStartsWith(str, "countLegal3"))
 		{

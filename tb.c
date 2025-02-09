@@ -19,7 +19,6 @@
 #include "tb.h"
 #include "types.h"
 #include "movegen.h"
-#include "temp.h"
 
 const char mapping[6] = {'K', 'P', 'N', 'B', 'R', 'Q'};
 
@@ -1892,7 +1891,7 @@ void* threadCheckStability(void* arg)
 					{
 						printf("Problem in non-resets movegen !\n");
 						Position p;
-						printf("%d\n", indexToBoard2(newIndex, &b3, TBPatterns[key], 0));
+						printf("%d\n", indexToBoard(newIndex, &b3, TBPatterns[key], 0));
 						char response[1000];
 						memcpy(&(p.board), &b2, sizeof(Board));
 						posToFen(&p, 1, response);
@@ -2002,7 +2001,7 @@ void* threadCheckStability(void* arg)
 					{
 						printf("Problem in reset movegen !\n");
 						Position p;
-						printf("%d\n", indexToBoard2(newIndex, &b3, TBPatterns[key], 0));
+						printf("%d\n", indexToBoard(newIndex, &b3, TBPatterns[key], 0));
 						char response[1000];
 						memcpy(&(p.board), &b2, sizeof(Board));
 						posToFen(&p, 1, response);
@@ -2090,7 +2089,7 @@ void* threadCheckStability(void* arg)
 								{
 									printf("Problem in ep movegen !\n");
 									Position p;
-									printf("%d\n", indexToBoard2(newIndex, &b3, TBPatterns[key], 0));
+									printf("%d\n", indexToBoard(newIndex, &b3, TBPatterns[key], 0));
 									char response[1000];
 									memcpy(&(p.board), &b2, sizeof(Board));
 									posToFen(&p, 1, response);
@@ -2255,7 +2254,7 @@ void countLegalPositions(TBPattern* pattern)
 		pattern->nLegal += (data+i)->nLegal;
 	}
 
-	/*
+
 	for(int i=0;i<nThreads;i++)
 	{
 		pthread_create(threads+i, NULL, threadCheckStability, (void*) (data+i));
@@ -2265,7 +2264,7 @@ void countLegalPositions(TBPattern* pattern)
 	{
 		pthread_join(threads[i], NULL);
 	}
-	*/
+
 	pattern->maxLegal=0;
 	for(int i=0; i<nThreads;i++)
 	{
@@ -2277,7 +2276,7 @@ void countLegalPositions(TBPattern* pattern)
 
 	//printf("Looping through unhit dependencies : \n");
 
-	/*
+
 	for(int i = 0; i < nDependencies; i++)
 	{
 		if(!hitDependencies[i])
@@ -2285,7 +2284,7 @@ void countLegalPositions(TBPattern* pattern)
 			printf("Problem ! Unhit dependency : %s %s \n", pattern->pattern, TBPatterns[dependencyKeys[i]]->pattern);
 		}
 	}
-	*/
+
 
 	//printf("Work completed\n");
 
