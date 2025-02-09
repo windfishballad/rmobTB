@@ -36,7 +36,12 @@ int main(int argc, char** argv) {
 	initPatterns();
 	threads = (pthread_t*) malloc(nThreads * sizeof(pthread_t));
 
+
+	prepareFolders();
+
 	printf("Initialization complete\n");
+
+
 
 
 	uciloop();

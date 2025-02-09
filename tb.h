@@ -49,88 +49,31 @@ extern uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern 
 extern int nThreads;
 extern pthread_t* threads;
 
-typedef struct rMobScore
-{
-	uint16_t dto;
-	int8_t rMob;
-} rMobScore;
 
-inline int greaterOrEqual(rMobScore score1, rMobScore score2) //score1 >= score2
+
+inline int greaterOrEqual(int8_t score1, uint16_t dto1, int8_t score2, uint16_t dto2) //score1 >= score2
 {
-	if(score1.rMob > score2.rMob)
+	if(score1 > score2)
 		return 1;
-	if(score2.rMob < score1.rMob)
+	if(score2 < score1)
 		return 0;
-	if(score1.rMob > 0)
-		return score1.dto <= score2.dto;
+	if(score1> 0)
+		return dto1 <= dto2;
 	else
-		return score1.dto > score2.dto;
-}
-
-typedef struct TBEntry { //struct for a TBEntry in RAM. One entry for 8 nodes for efficiency due to padding.
-	uint64_t data[8];
-	int8_t data2[8];
-	//24 bits for rmob results (3*8) at g1.0 accrual, -g1.0 accrual, natural accrual; 36 bits (3*12) for dto at g1.0 accrual, -g1.0 accrual, natural accrual. 3 bits for already set, 1 bit for legal, 8 bits for number of legal moves.
-} TBEntry;
-
-inline rMobScore getRmob(int index, int context, TBEntry* entry)
-{
-	rMobScore res;
-
-	uint64_t rMob = (entry->data[index] >> ( 8 * context)) & 0xFF;
-	uint64_t dto = (entry->data[index] >> (24 + 12 * context)) & 0xFFF;
-	memcpy(&(res.rMob), &rMob, 1);
-	memcpy(&(res.dto), &dto, 2);
-
-	return res;
-}
-
-inline void setRmob(int index, int context, rMobScore score, TBEntry* entry)
-{
-
-	entry->data[index] &= ~(0xFF << ( 8 * context)) | (0xFFF << (24 + 12 * context));
-	entry->data[index] |= ((uint64_t) score.dto) << (24 + 12 * context);
-	uint64_t rMob;
-	memcpy(&rMob, &(score.rMob), 1);
-	entry->data[index] |= rMob << (8 * context);
-}
-
-inline int isLegal(int index, TBEntry* entry)
-{
-	return entry->data[index] >> 63;
-}
-
-inline void setLegal(int index, uint64_t legal, TBEntry* entry)
-{
-	entry->data[index] &= ~(((uint64_t) 1) << 63);
-	entry->data[index] |= legal << 63;
-}
-
-inline int isSet(int index, int context, TBEntry* entry)
-{
-	return (entry->data[index]  >> (60 + context)) & 1;
-}
-
-inline void setSet(int index, uint64_t context, int set, TBEntry* entry)
-{
-	entry->data[index] &= ~(1 << (60 + context));
-	entry->data[index] |= set << (60 + context);
-}
-
-inline uint8_t getNmoves(int index, TBEntry* entry)
-{
-	return entry->data2[index];
-}
-
-inline void setNmoves(int index, uint8_t nMoves, TBEntry* entry)
-{
-	entry->data2[index] = nMoves;
+		return dto1 > dto2;
 }
 
 uint32_t combinatorial(int k, int n);
 uint32_t power(int k, int n);
 
-
+typedef struct TBStats
+{
+	uint64_t positionsPerScore[254];
+	uint64_t positionsPerFullScore[254][4096];
+	char* longestFenPerScore[254];
+	uint8_t maxStatus;
+	char* maxStatusFen;
+} TBStats;
 
 typedef struct TBFile{
 	uint8_t materialKey[2][5];
@@ -152,6 +95,7 @@ typedef struct TBFile{
 	uint64_t cumResets[2];
 	uint64_t cumNonResets[2];
 	uint8_t maxLegal[2];
+	TBStats stats[2];
 
 } TBFile;
 
@@ -188,6 +132,11 @@ typedef struct TBPattern {
 	uint8_t maxLegal;
 	int fileKey;
 	int touched;
+	int8_t* rmobData; //one per index from -126 (-0.0) to 126(+G0.0); -127 means illegal
+	uint8_t* accrual; //first bit indicate position is set, then 7 bits for number of legal moves
+	uint16_t* dto; //5 bits the size of the extra info (0 for path independent), 11 bits the dto
+	char** xtraData; //one per index, only allocated for path-independent indices
+
 } TBPattern;
 
 
