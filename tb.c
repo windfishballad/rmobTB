@@ -55,6 +55,7 @@ uint32_t kingPatternsSize[2][6][5]; //cumulative per occupation of the pawn regi
 uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fast indices
 
 int nThreads=30;
+pthread_t* threads;
 
 int inverseMapping[256];
 
@@ -2138,47 +2139,9 @@ void* threadCountLegalPositions2(void* arg)
 
 
 
-void* threadPrintLegalPositions(void* arg)
-{
-	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) arg;
-	Position p;
-	char response[8192];
-	for(uint64_t i=data->startIndex; i<data->startIndex+data->nPositions; i++)
-	{
-		if(indexToBoard(i, &(p.board), data->pattern, 0))
-		{
-			data->nLegal+=1;
-			posToFen(&p, 1, response);
-			printf("%s\n", response);
-		}
-	}
-
-	return NULL;
-}
-
-void* threadPrintLegalPositions2(void* arg)
-{
-	struct threadCountLegalPositions2Arguments* data = (struct threadCountLegalPositions2Arguments*) arg;
-	Position p;
-	char response[8192];
-	for(uint64_t i=data->startIndex; i<data->startIndex+data->nPositions; i++)
-	{
-		if(slowIndexToBoard(i, &(p.board), data->file))
-		{
-			data->nLegal[p.board.us]+=1;
-			posToFen(&p, 1, response);
-			printf("%s\n", response);
-		}
-	}
-
-	return NULL;
-}
-
-
 void countLegalPositions(TBPattern* pattern)
 {
 	pattern->nLegal=0;
-	pthread_t* threads = malloc(nThreads * sizeof(pthread_t));
 
 	int* dependencyKeys = (int*) malloc(100 * sizeof(int));
 	int* hitDependencies = (int*) malloc(100 * sizeof(int));
@@ -2292,7 +2255,6 @@ void countLegalPositions(TBPattern* pattern)
 	pattern->touched = 1;
 
 
-	free(threads);
 	free(data);
 	free(dependencyKeys);
 	free(hitDependencies);
@@ -2322,8 +2284,6 @@ void countLegalPositions3(TBFile* file)
 {
 	file->nLegal[0]=0;
 	file->nLegal[1]=0;
-	pthread_t* threads = malloc(nThreads * sizeof(pthread_t));
-
 
 	uint64_t indexPerThread = (file->size[0]+file->size[1])/nThreads;
 	uint64_t residual = (file->size[0] + file->size[1]) % nThreads;
@@ -2364,7 +2324,6 @@ void countLegalPositions3(TBFile* file)
 	free(data);
 
 
-	free(threads);
 
 
 }

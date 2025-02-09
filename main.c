@@ -18,6 +18,7 @@
 #include "uci.h"
 #include "tb.h"
 #include "types.h"
+#include "tbgen.h"
 
 int main(int argc, char** argv) {
 	printf("Reset mobility tablebase generator by windfishballad\n");
@@ -33,6 +34,7 @@ int main(int argc, char** argv) {
 	fillPawnPatterns();
 
 	initPatterns();
+	threads = (pthread_t*) malloc(nThreads * sizeof(pthread_t));
 
 	printf("Initialization complete\n");
 

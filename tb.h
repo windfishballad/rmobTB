@@ -47,6 +47,7 @@ extern uint32_t kingPatternsSize[2][6][5]; //total and cumulative per occupation
 extern uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fast indices
 
 extern int nThreads;
+extern pthread_t* threads;
 
 typedef struct rMobScore
 {
@@ -315,10 +316,6 @@ void* threadCountLegalPositions(void* arg);
 void* threadCheckStability(void* arg);
 
 void* threadCountLegalPositions2(void* arg);
-
-void* threadPrintLegalPositions(void* arg);
-
-void* threadPrintLegalPositions2(void* arg);
 
 void fillKingPatterns();
 

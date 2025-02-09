@@ -19,6 +19,7 @@
 #include "movegen.h"
 #include "tb.h"
 #include "types.h"
+#include "tbgen.h"
 
 void uciloop()
 {
@@ -287,6 +288,7 @@ void uciloop()
 		if(strStartsWith(str, "setoption name Threads value "))
 		{
 				nThreads = atoi(str + strlen("setoption name Threads value "));
+				threads = (pthread_t*) realloc(threads, nThreads * sizeof(pthread_t));
 				printf("Threads set to %d\n", nThreads);
 		}
 		if(strStartsWith(str, "countLegal1"))
@@ -495,44 +497,8 @@ void uciloop()
 			printf("Max indices: %" PRIu64 "\n", maxFastIndex);
 			printf("Max legal positions: %" PRIu64 "\n", maxLegal);
 		}
-		if(strStartsWith(str, "special2"))
-		{
-			ptr = strtok(str, " ");
-			ptr = strtok(NULL, " ");
-			uint8_t materialKey[2][5];
-			strToMaterialKey(ptr, materialKey);
-			countLegalPositions2(TBFiles[materialKeyIndex2(materialKey)]);
-			printf("%" PRIu64 " legal positions\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0] + TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
-			//printf("%" PRIu64 " legal positions white to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[0]);
-			//printf("%" PRIu64 " legal positions black to play\n", TBFiles[materialKeyIndex2(materialKey)]->nLegal[1]);
-			fflush(stdout);
-		}
-		if(strStartsWith(str, "testRMob"))
-		{
-			ptr = strtok(str, " ");
-			ptr = strtok(NULL, " ");
-			rMobScore score;
-			TBEntry entry;
 
-			score.rMob = (char) atoi(ptr);
-			ptr = strtok(NULL, " ");
-
-			score.dto = (uint16_t) atoi(ptr);
-
-			ptr = strtok(NULL, " ");
-			int context = atoi(ptr);
-
-			ptr = strtok(NULL, " ");
-			int index = atoi(ptr);
-
-			setRmob(index, context, score, &entry);
-
-			rMobScore score2 = getRmob(index, context, &entry);
-
-			printf("%d ; % d\n", score2.rMob, score2.dto);
-		}
 	}
-
 }
 
 
