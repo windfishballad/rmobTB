@@ -68,11 +68,12 @@ uint32_t power(int k, int n);
 
 typedef struct TBStats
 {
-	uint64_t positionsPerScore[254];
-	uint64_t positionsPerFullScore[254][4096];
-	char* longestFenPerScore[254];
+	uint64_t positionsPerScore[256];
+	uint64_t positionsPerFullScore[256][2048];
+	uint16_t longestPerScore[256];
+	char longestFenPerScore[256][100];
 	uint8_t maxStatus;
-	char* maxStatusFen;
+	char maxStatusFen[100];
 } TBStats;
 
 typedef struct TBFile{
@@ -95,7 +96,7 @@ typedef struct TBFile{
 	uint64_t cumResets[2];
 	uint64_t cumNonResets[2];
 	uint8_t maxLegal[2];
-	TBStats stats[2];
+	TBStats* stats[2];
 
 } TBFile;
 
@@ -132,15 +133,16 @@ typedef struct TBPattern {
 	uint8_t maxLegal;
 	int fileKey;
 	int touched;
-	int8_t* rmobData; //one per index from -126 (-0.0) to 126(+G0.0); -127 means illegal
+	int8_t* rmobData; //one per index from -126 (-0.0) to 126(+G0.0); -127 means illegal, 0 "real draw) which starts at G63.0
 	uint8_t* accrual; //first bit indicate position is set, then 7 bits for number of legal moves
 	uint16_t* dto; //5 bits the size of the extra info (0 for path independent), 11 bits the dto
 	char** xtraData; //one per index, only allocated for path-independent indices
+	TBStats* stats;
 
 } TBPattern;
 
 
-extern TBPattern* TBPatterns[2097512];
+extern TBPattern* TBPatterns[2097152];
 
 extern TBPattern** pawnfuls[5];
 extern TBPattern** pawnless[5];

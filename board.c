@@ -473,6 +473,108 @@ void posToFen(Position* p, int isFRC, char* res) {
 
 }
 
+void boardToFen(Board* b, int isFRC, char* res)
+{
+
+
+	int currentPlace=0;
+
+
+	for(int i=7; i>-1; i--) {
+		int emptyCounter=0;
+		for(int j=0; j<8; j++)
+		{
+			int loop = 1;
+			for(int k=0; (k<6) && loop; k++)
+				for(int l=0;(l<2) && loop;l++)
+				{
+					if(squareToSquareBB(8*i +j) & b->pieces[k][l]) {
+						if(emptyCounter) {
+							res[currentPlace] = emptyCounter+'0';
+							emptyCounter = 0;
+							currentPlace++;
+						}
+						res[currentPlace] = Pieces[6*l+k];
+						currentPlace++;
+						loop = 0;
+					}
+				}
+			emptyCounter += loop;
+		}
+
+
+		if(emptyCounter)
+		{
+			res[currentPlace]=emptyCounter+'0';
+			currentPlace++;
+		}
+		if(i>0)
+			res[currentPlace]='/';
+		else
+			res[currentPlace]=' ';
+
+		currentPlace++;
+
+	}
+
+
+
+	res[currentPlace] = b->us ? 'b' : 'w';
+	currentPlace++;
+	res[currentPlace] = ' ';
+	currentPlace++;
+
+	if(b->castlingRooks)
+	{
+		if(isFRC)
+		{
+			uint64_t c = b->castlingRooks;
+			while(b)
+			{
+				int castlingRook = pop_lsb(&c);
+				int owner = (castlingRook < 8) ? 0 : 1;
+				res[currentPlace] = FileToUci[8*owner + fileFromSquare(castlingRook)];
+				currentPlace++;
+			}
+		}
+		else
+		{
+			int rookSquares[4] = {7, 0, 63, 56};
+			char castlingRight[4] = "KQkq";
+			for(int i=0;i<4;i++)
+				if(b->castlingRooks & squareToSquareBB(rookSquares[i]))
+				{
+					res[currentPlace]=castlingRight[i];
+					currentPlace++;
+				}
+		}
+	}
+	else
+	{
+		res[currentPlace] = '-';
+		currentPlace++;
+	}
+
+	res[currentPlace] = ' ';
+	currentPlace++;
+
+	if(b->epSquare)
+	{
+		res[currentPlace]= SquareToUci[squareBBToSquare(b->epSquare)][0];
+		currentPlace++;
+		res[currentPlace]= SquareToUci[squareBBToSquare(b->epSquare)][1];
+		currentPlace++;
+	}
+	else
+	{
+		res[currentPlace] = '-';
+		currentPlace++;
+	}
+
+	res[currentPlace] = '\0';
+
+}
+
 void fenToPos(char* fen, Position* p)
 {
 

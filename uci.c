@@ -498,7 +498,49 @@ void uciloop()
 			printf("Max legal positions: %" PRIu64 "\n", maxLegal);
 		}
 
+		if(strStartsWith(str, "generate"))
+		{
+			ptr = strtok(str, " ");
+			ptr = strtok(NULL, " ");
+			int n = atoi(ptr);
+
+			struct timeval time;
+			gettimeofday(&time, NULL);
+			int64_t now = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+
+			for(int k=2; k<=n;k++)
+			{
+				printf("Cardinality %d - total pawnless %d - total pawnful %d\n", k, totalPawnlessFiles[k-2], totalPawnfulFiles[k-2]);
+				for(int j=0;j<totalPawnlessFiles[k-2];j++)
+				{
+					processFile(*(pawnlessFiles[k-2]+j));
+					fflush(stdout);
+				}
+				for(int j=0;j<totalPawnfulFiles[k-2];j++)
+				{
+					processFile(*(pawnfulFiles[k-2]+j));
+					fflush(stdout);
+				}
+			}
+
+			gettimeofday(&time, NULL);
+			int64_t then = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
+			int64_t elapsed = then - now;
+			int64_t days = elapsed / (24*60*60*1000);
+			elapsed = elapsed % (24*60*60*1000);
+			int64_t hours = elapsed / (60*60*1000);
+			elapsed = elapsed % (60*60*1000);
+			int64_t minutes = elapsed / (60*1000);
+			elapsed = elapsed % (60*1000);
+			int64_t seconds = elapsed / 1000;
+			elapsed = elapsed % 1000;
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+		}
+
 	}
+
+
+
 }
 
 

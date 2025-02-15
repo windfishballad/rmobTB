@@ -54,7 +54,7 @@ uint32_t* kingPatternsInverse[2][6][2];
 uint32_t kingPatternsSize[2][6][5]; //cumulative per occupation of the pawn region
 uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fast indices
 
-int nThreads=30;
+int nThreads=1;
 pthread_t* threads;
 
 int inverseMapping[256];
@@ -66,7 +66,7 @@ uint32_t* genericCombinatorials[5][65];
 uint32_t* genericCombinatorialsInverse[5][65];
 uint32_t combinatorialCoefficients[5][65];
 
-TBPattern* TBPatterns[2097512];
+TBPattern* TBPatterns[2097152];
 
 TBFile* TBFiles[32768];
 

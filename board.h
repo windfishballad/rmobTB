@@ -138,6 +138,8 @@ void fenToPos(char* fen, Position* p);
 
 void posToFen(Position* p, int isFRC, char* res);
 
+void boardToFen(Board* b, int isFRC, char* res);
+
 void graphicBoard(Board* b, char* res);
 
 void moveToUci(Move* m, int isFRC, char* res);
@@ -341,5 +343,7 @@ static inline void copyBoard(Board* b, Board* b2)
 			b2->pieces[j][i] = b->pieces[j][i];
 	}
 }
+
+
 
 #endif /* BOARD_H_ */
