@@ -32,7 +32,11 @@ typedef struct ThreadData
 	uint64_t unset;
 	uint64_t updated;
 	TBPattern* pattern;
+	TBPattern* otherSide;
 	TBStats stats;
+	int8_t rmobThreshold;
+	uint16_t dtoThreshold;
+
 } ThreadData;
 
 typedef struct ThreadCopyData
@@ -61,12 +65,16 @@ void printFileStats(TBFile* file);
 
 inline int8_t rMobFromEncode(uint8_t encode)
 {
-	return (int8_t) (-127 + (int16_t) encode);
+	return (int8_t) (-128 + (int16_t) encode);
 }
 
 inline uint8_t encodeFromRmob(int8_t rMob)
 {
-	return (uint8_t) (127 + (int16_t) rMob);
+	return (uint8_t) (128 + rMob);
 }
 
 void printRmob(char* res, int8_t rMob);
+
+void processPattern(ThreadData* data[2]);
+
+void* threadUpdateMatesStalemates(void* arg);

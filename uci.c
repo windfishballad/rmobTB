@@ -510,7 +510,6 @@ void uciloop()
 
 			for(int k=2; k<=n;k++)
 			{
-				printf("Cardinality %d - total pawnless %d - total pawnful %d\n", k, totalPawnlessFiles[k-2], totalPawnfulFiles[k-2]);
 				for(int j=0;j<totalPawnlessFiles[k-2];j++)
 				{
 					processFile(*(pawnlessFiles[k-2]+j));

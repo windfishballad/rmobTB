@@ -55,12 +55,12 @@ inline int greaterOrEqual(int8_t score1, uint16_t dto1, int8_t score2, uint16_t 
 {
 	if(score1 > score2)
 		return 1;
-	if(score2 < score1)
+	if(score1 < score2)
 		return 0;
 	if(score1> 0)
 		return dto1 <= dto2;
 	else
-		return dto1 > dto2;
+		return dto1 >= dto2;
 }
 
 uint32_t combinatorial(int k, int n);
@@ -135,10 +135,10 @@ typedef struct TBPattern {
 	int touched;
 	int8_t* rmobData; //one per index from -126 (-0.0) to 126(+G0.0); -127 means illegal, 0 "real draw) which starts at G63.0
 	uint8_t* accrual; //first bit indicate position is set, then 7 bits for number of legal moves
-	uint16_t* dto; //5 bits the size of the extra info (0 for path independent), 11 bits the dto
+	uint16_t* dto; //11 bits the dto, 5 bits for the size of extra data
 	char** xtraData; //one per index, only allocated for path-independent indices
 	TBStats* stats;
-
+	int loaded;
 } TBPattern;
 
 
