@@ -513,11 +513,15 @@ void uciloop()
 				for(int j=0;j<totalPawnlessFiles[k-2];j++)
 				{
 					processFile(*(pawnlessFiles[k-2]+j));
+					free((*(pawnlessFiles[k-2]+j))->stats[0]);
+					free((*(pawnlessFiles[k-2]+j))->stats[1]);
 					fflush(stdout);
 				}
 				for(int j=0;j<totalPawnfulFiles[k-2];j++)
 				{
 					processFile(*(pawnfulFiles[k-2]+j));
+					free((*(pawnfulFiles[k-2]+j))->stats[0]);
+					free((*(pawnfulFiles[k-2]+j))->stats[1]);
 					fflush(stdout);
 				}
 			}

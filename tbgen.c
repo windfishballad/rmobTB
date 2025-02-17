@@ -138,6 +138,7 @@ void* threadInitializePattern(void* arg)
 		{
 			data->pattern->rmobData[i] = -128;
 			data->pattern->accrual[i] = 1;
+			data->pattern->dto[i] = 0;
 		}
 	}
 
@@ -203,7 +204,7 @@ void* threadFreeXtraData(void* arg)
 	ThreadData* data = (ThreadData*) arg;
 
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
-		if((data->pattern->dto[i] & 32) && (data->pattern->rmobData[i] != -127))
+		if((data->pattern->dto[i] & 63488))
 			free(data->pattern->xtraData[i]);
 
 	return NULL;
@@ -314,17 +315,20 @@ void processFile(TBFile* file)
 
 		for(int j=0; j<2; j++)
 		{
-			data[j]->otherSide = data[1-j]->pattern;
+			for(int k=0; k<nThreads; k++)
+				(data[j]+k)->otherSide = data[1-j]->pattern;
 		}
 
 		//Compute the tablebase
 
 		processPattern(data);
 
+
 		//Update the pattern statistics
 
 		for(int j=0; j<step; j++)
 			updatePatternStatistics(data[j]);
+
 
 
 		//Update the file statistics
@@ -352,6 +356,8 @@ void processFile(TBFile* file)
 		}
 
 
+
+
 		//Free the pattern allocated memory
 		for(int j=0; j<2; j++)
 		{
@@ -364,11 +370,11 @@ void processFile(TBFile* file)
 			free(data[j]);
 		}
 
+		if(file->symmetric)
+			free(patterns[1]);
+
 
 	}
-
-
-
 
 	printFileStats(file);
 
@@ -422,6 +428,7 @@ void* threadUpdateMatesStalemates(void* arg)
 			{
 				if(makeMove(&b, &(moves[j])))
 				{
+
 					uint64_t index = data->pattern->pawnful ? boardToIndexPawnful(&b, data->otherSide, boardToIndex) : boardToIndexPawnless(&b, data->otherSide, boardToIndex);
 
 					if(data->otherSide->accrual[index] & 1)
@@ -461,6 +468,7 @@ void* threadUpdateMatesStalemates(void* arg)
 				data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
 				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]]+=1;
 			}
+
 		}
 	}
 
@@ -471,6 +479,8 @@ void processPattern(ThreadData* data[2])
 {
 
 	//Mates and Stalemates - simpler because path independent
+
+
 
 	for(int8_t rMobThreshold = 127; rMobThreshold > 125; rMobThreshold--)
 
@@ -484,6 +494,8 @@ void processPattern(ThreadData* data[2])
 			for(int j=0; j<2; j++)
 				(data[j]+i)->rmobThreshold = rMobThreshold;
 		}
+
+
 
 		while(nUpdated)
 		{
@@ -510,6 +522,17 @@ void processPattern(ThreadData* data[2])
 			}
 			dtoThreshold++;
 		}
+	}
+
+	//Now we need to go to the full scope of other results. Path dependency now matters
+
+	int nUnset = 0;
+	for(int i=0; i<nThreads;i++)
+		nUnset += (data[j]+i)->unset;
+
+	for(int8_t rMobThreshold = 125; nUnset && (rMobThreshold > 0); rMobThreshold --)
+	{
+
 	}
 }
 
