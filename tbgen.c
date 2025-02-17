@@ -72,7 +72,7 @@ void* threadInitializePattern(void* arg)
 			data->unset +=1;
 			data->pattern->dto[i]=0;
 
-			uint8_t nLegal = 0;
+			uint8_t nLegal = 0, nResets = 0;
 
 			int nMoves = generate_resets(&b, moves);
 
@@ -86,12 +86,66 @@ void* threadInitializePattern(void* arg)
 				if(makeMove(&b,&(moves[j])))
 				{
 					nLegal += 1;
-					data->pattern->rmobData[i] = 0;
-					data->pattern->dto[i] = 1;
+					nResets +=1;
+
+					int flip = 0;
+
+					int key = key = TBKey(&b, &flip);
+
+					Board b2;
+
+					if(flip)
+						inverseColors(&b,&b2);
+					else
+						copyBoard(&b,&b2);
+
+					b2.epSquare = 0;
+
+					uint64_t index = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
+
+					uint8_t candidateRmob = - TBPatterns[key]->rmobData[index];
+
+					uint16_t candidateDto = (candidateRmob > 0) ? (TBPatterns[key]->dto[index] + 1) : TBPatterns[key]->dto[index];
+
+					if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobData[i], data->pattern->dto[i]))
+					{
+						data->pattern->rmobData[i] = candidateRmob;
+						data->pattern->dto[i] = candidateDto;
+					}
+
+					if(b.epSquare)
+					{
+						Move epMoves[2];
+						int nep = generate_en_passant(&b, epMoves);
+
+						for(int mep=0; mep < nep; mep++)
+						{
+							if(makeMove(&b, &epMoves[mep]))
+							{
+								key = TBKey(&b, &flip);
+								if(flip)
+									inverseColors(&b,&b2);
+								else
+									copyBoard(&b,&b2);
+
+								index = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
+								candidateRmob = - TBPatterns[key]->rmobData[index];
+								candidateDto = (candidateRmob > 0) ? (TBPatterns[key]->dto[index] + 1) : TBPatterns[key]->dto[index];
+								if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobData[i], data->pattern->dto[i]))
+								{
+									data->pattern->rmobData[i] = candidateRmob;
+									data->pattern->dto[i] = candidateDto;
+								}
+
+								undoMove(&b, &epMoves[mep]);
+							}
+						}
+					}
+
+					undoMove(&b, &(moves[j]));
 				}
 			}
 
-			uint8_t nResets = nLegal;
 
 			nMoves = generate_non_resets(&b, moves);
 
@@ -121,18 +175,16 @@ void* threadInitializePattern(void* arg)
 				data->pattern->dto[i] = 0;
 				data->unset -= 1;
 			}
-			else if(nResets==0)
+			else if(!(nLegal > nResets)) //Position value is its best reset
 			{
-				data->pattern->accrual[i] = ((nLegal < 64u) ? nLegal : 63u) << 1; //legal moves by white may be > 63, but by black max is 60, so accrual above 63 (in 7 bits) is not relevant
+				data->pattern->accrual[i] = 1 + (((nLegal < 64u) ? nLegal : 63u) << 1);
+				data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
+				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]]+=1;
 			}
 			else
 			{
-				data->pattern->accrual[i] = 1 + (((nLegal < 64u) ? nLegal : 63u) << 1);
-				data->stats.positionsPerScore[128]+=1;
-				data->stats.positionsPerFullScore[128][1]+=1;
+				data->pattern->accrual[i] = ((nLegal < 64u) ? nLegal : 63u) << 1; //legal moves by white may be > 63, but by black max is 60, so accrual above 63 (in 7 bits) is not relevant
 			}
-
-
 		}
 		else
 		{
@@ -310,7 +362,9 @@ void processFile(TBFile* file)
 
 		for(int j=0; j<2; j++)
 		{
+			loadDependencies(patterns[j]);
 			initializePattern(data[j], patterns[j]);
+			freeDependencies(patterns[j]);
 		}
 
 		for(int j=0; j<2; j++)
@@ -355,28 +409,37 @@ void processFile(TBFile* file)
 			}
 		}
 
+		//Save the uncompressed information needed to solve the resets from higher patterns and to create the compressed file
 
 
+		for(int j=0; j < step; j++)
+			saveUncompressed(patterns[j]);
 
-		//Free the pattern allocated memory
+
+		//Free the pattern allocated memory.
 		for(int j=0; j<2; j++)
 		{
 			freeXtraData(data[j]);
-			free(patterns[j]->rmobData);
 			free(patterns[j]->accrual);
-			free(patterns[j]->dto);
 			free(patterns[j]->stats);
 			free(patterns[j]->xtraData);
+			free(patterns[j]->rmobData);
+			free(patterns[j]->dto);
 			free(data[j]);
 		}
 
 		if(file->symmetric)
 			free(patterns[1]);
 
-
 	}
 
+	//Save the compressed information for the file
+
+	//saveCompressed(file);
+
+
 	printFileStats(file);
+
 
 }
 
@@ -468,7 +531,30 @@ void* threadUpdateMatesStalemates(void* arg)
 				data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
 				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]]+=1;
 			}
+			else if(data->pattern->rmobData[i] >= data->rmobThreshold)
+				data->updated += 1;
 
+		}
+	}
+
+	return NULL;
+}
+
+void* threadSet(void* arg)
+{
+	ThreadData* data = (ThreadData*) arg;
+
+	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
+	{
+		if(!(data->pattern->accrual[i] & 1)) // position is unset
+		{
+			data->pattern->accrual[i] += 1;
+			data->unset -=1;
+			data->updated += 1;
+			data->pattern->rmobData[i] = data->rmobThreshold;
+			data->pattern->dto[i] = data->dtoThreshold;
+			data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
+			data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]]+=1;
 		}
 	}
 
@@ -524,16 +610,169 @@ void processPattern(ThreadData* data[2])
 		}
 	}
 
+
+
+	//Positions still unset are G0.0
+
+	 for(int j=0; j<2; j++)
+	 {
+	 	 for(int i=0; i<nThreads; i++)
+	 	 {
+	 		(data[j]+i)->rmobThreshold = 0;
+	 		(data[j]+i)->dtoThreshold = 0;
+	 		pthread_create((threads+i), NULL, threadSet, (void*) (data[j]+i));
+	 	 }
+	 	for(int i=0; i<nThreads; i++)
+		{
+			pthread_join(threads[i], NULL);
+		}
+	 }
+
+	 		 /*
+
 	//Now we need to go to the full scope of other results. Path dependency now matters
 
-	int nUnset = 0;
-	for(int i=0; i<nThreads;i++)
-		nUnset += (data[j]+i)->unset;
+	uint64_t nUnset[2];
+	memset(nUnset,0, 2*sizeof(uint64_t));
+	for(int j=0; j<2; j++)
+		for(int i=0; i<nThreads;i++)
+			nUnset[j] += (data[j]+i)->unset;
 
-	for(int8_t rMobThreshold = 125; nUnset && (rMobThreshold > 0); rMobThreshold --)
+	for(int8_t rMobThreshold = 125; ((nUnset[0] + nUnset[1]) > 0) && (rMobThreshold > 0); rMobThreshold --)
 	{
+		for(int i=0; i<nThreads; i++)
+		{
+			for(int j=0; j<2; j++)
+				(data[j]+i)->rmobThreshold = rMobThreshold;
+		}
 
+		//uint16_t dtoThreshold = 0;
 	}
+	*/
 }
 
 
+void saveUncompressed(TBPattern* pattern)
+{
+
+	char filePath[3][1025];
+
+	strcpy(filePath[0], tempPath);
+
+	strcat(filePath[0],"/");
+	strcat(filePath[0],pattern->pattern);
+	strcpy(filePath[1],filePath[0]);
+	strcpy(filePath[2],filePath[0]);
+	strcat(filePath[0],".rmobU");
+	strcat(filePath[1],".dtoU");
+	strcat(filePath[2],".xtraU");
+
+	pthread_t writeThread[3];
+	ThreadWriteData* writeData = malloc(3 * sizeof(ThreadWriteData));
+
+
+	for(int i=0; i<2; i++)
+	{
+		struct stat s;
+		if(stat(filePath[i], &s) == 0)
+			remove(filePath[i]);
+
+		writeData[i].file = fopen(filePath[i],"wb");
+
+		switch(i)
+		{
+		case 0:
+			writeData[i].buffer = (char*) pattern->rmobData;
+			writeData[i].size = pattern->nIndex * sizeof(int8_t);
+			break;
+		case 1:
+			writeData[i].buffer = (char*) pattern->dto;
+			writeData[i].size = pattern->nIndex * sizeof(uint16_t);
+		}
+		pthread_create(writeThread+i,NULL,threadSaveUncompressed,(void*) (writeData+i));
+	}
+	for(int i=0;i<2;i++)
+	{
+		pthread_join(writeThread[i],NULL);
+	}
+
+	free(writeData);
+
+
+}
+
+void* threadSaveUncompressed(void* arg)
+{
+	ThreadWriteData* data = (ThreadWriteData*) arg;
+
+	fwrite(data->buffer, 1, data->size, data->file);
+	fclose(data->file);
+
+	return NULL;
+}
+
+void* threadReadUncompressed(void* arg)
+{
+	ThreadWriteData* data = (ThreadWriteData*) arg;
+
+	fread(data->buffer, 1 , data->size, data->file);
+	fclose(data->file);
+
+	return NULL;
+}
+
+void loadDependencies(TBPattern* pattern)
+{
+	int dependencyKeys[100];
+
+	int nDependencies = dependencies(pattern, dependencyKeys);
+
+	pthread_t writeThread[2];
+	ThreadWriteData* writeData = malloc(2 * sizeof(ThreadWriteData));
+
+	for(int i=0; i < nDependencies; i++)
+	{
+		TBPatterns[dependencyKeys[i]]->rmobData = (int8_t*) malloc(TBPatterns[dependencyKeys[i]]->nIndex * sizeof(int8_t));
+		TBPatterns[dependencyKeys[i]]->dto = (uint16_t*) malloc(TBPatterns[dependencyKeys[i]]->nIndex * sizeof(uint16_t));
+		for(int j=0; j<2; j++)
+		{
+			char filePath[1025];
+			strcpy(filePath,tempPath);
+			strcat(filePath,"/");
+			strcat(filePath,TBPatterns[dependencyKeys[i]]->pattern);
+			strcat(filePath,j ? ".dtoU" : ".rmobU");
+			writeData[j].file = fopen(filePath,"rb");
+			switch(j)
+			{
+			case 0:
+				writeData[j].buffer = (char*) TBPatterns[dependencyKeys[i]]->rmobData;
+				writeData[j].size = TBPatterns[dependencyKeys[i]]->nIndex * sizeof(int8_t);
+				break;
+			case 1:
+				writeData[j].buffer = (char*) TBPatterns[dependencyKeys[i]]->dto;
+				writeData[j].size = TBPatterns[dependencyKeys[i]]->nIndex * sizeof(uint16_t);
+			}
+			pthread_create(writeThread+j,NULL,threadReadUncompressed,(void*) (writeData+j));
+		}
+
+		for(int j=0; j<2; j++)
+			pthread_join(writeThread[j],NULL);
+	}
+
+
+
+	free(writeData);
+}
+
+void freeDependencies(TBPattern* pattern)
+{
+	int dependencyKeys[100];
+
+	int nDependencies = dependencies(pattern, dependencyKeys);
+
+	for(int i=0; i < nDependencies; i++)
+	{
+		free(TBPatterns[dependencyKeys[i]]->rmobData);
+		free(TBPatterns[dependencyKeys[i]]->dto);
+	}
+}

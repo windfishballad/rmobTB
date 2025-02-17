@@ -56,6 +56,7 @@ uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fas
 
 int nThreads=1;
 pthread_t* threads;
+int maxCardinality;
 
 int inverseMapping[256];
 

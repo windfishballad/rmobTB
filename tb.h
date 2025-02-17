@@ -49,6 +49,7 @@ extern uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern 
 extern int nThreads;
 extern pthread_t* threads;
 
+extern int maxCardinality;
 
 
 inline int greaterOrEqual(int8_t score1, uint16_t dto1, int8_t score2, uint16_t dto2)
@@ -138,7 +139,6 @@ typedef struct TBPattern {
 	uint16_t* dto; //11 bits the dto, 5 bits for the size of extra data
 	char** xtraData; //one per index, only allocated for path-independent indices
 	TBStats* stats;
-	int loaded;
 } TBPattern;
 
 

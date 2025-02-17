@@ -39,21 +39,19 @@ typedef struct ThreadData
 
 } ThreadData;
 
-typedef struct ThreadCopyData
+
+typedef struct ThreadWriteData
 {
-	ThreadData* data1;
-	ThreadData* data2;
-} ThreadCopyData;
+	FILE* file;
+	char* buffer;
+	uint64_t size;
+} ThreadWriteData;
 
 #endif /* TBGEN_H_ */
 
 void initializePattern(ThreadData* data, TBPattern* pattern);
 
 void* threadInitializePattern(void* arg);
-
-void copyData(ThreadCopyData* data);
-
-void* threadCopyData(void* arg);
 
 void freeXtraData(ThreadData* data);
 
@@ -78,3 +76,17 @@ void printRmob(char* res, int8_t rMob);
 void processPattern(ThreadData* data[2]);
 
 void* threadUpdateMatesStalemates(void* arg);
+
+void* threadSet(void* arg);
+
+void saveUncompressed(TBPattern* pattern); //behavior = 0 saves everything, behavior = 1 only saves xtraData (assumes rmobData/dto kepts in RAM)
+
+void* threadSaveUncompressed(void* arg);
+
+void* threadReadUncompressed(void* arg);
+
+void saveCompressed(TBFile* file);
+
+void loadDependencies(TBPattern* pattern);
+
+void freeDependencies(TBPattern* pattern);

@@ -504,6 +504,8 @@ void uciloop()
 			ptr = strtok(NULL, " ");
 			int n = atoi(ptr);
 
+			maxCardinality=n;
+
 			struct timeval time;
 			gettimeofday(&time, NULL);
 			int64_t now = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
