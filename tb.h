@@ -51,16 +51,16 @@ extern pthread_t* threads;
 
 
 
-inline int greaterOrEqual(int8_t score1, uint16_t dto1, int8_t score2, uint16_t dto2) //score1 >= score2
+inline int greaterOrEqual(int8_t score1, uint16_t dto1, int8_t score2, uint16_t dto2)
 {
 	if(score1 > score2)
 		return 1;
 	if(score1 < score2)
 		return 0;
 	if(score1> 0)
-		return dto1 <= dto2;
+		return (dto1 <= dto2);
 	else
-		return dto1 >= dto2;
+		return (dto1 >= dto2);
 }
 
 uint32_t combinatorial(int k, int n);

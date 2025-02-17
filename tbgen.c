@@ -72,13 +72,29 @@ void* threadInitializePattern(void* arg)
 			data->unset +=1;
 			data->pattern->dto[i]=0;
 
+			uint8_t nLegal = 0;
+
 			int nMoves = generate_resets(&b, moves);
+
+			data->pattern->rmobData[i] = -127;
+			data->pattern->dto[i] = 1; //alpha of a position which is not checkmated/stalemated in 0 is checkmated in 1
 
 			//Set the rmob at the best value attainable by a reset, it is an alpha which will be updated if a better non-reset is ever encountered
 
-			nMoves += generate_non_resets(&b, moves+nMoves);
+			for(int j=0; j<nMoves; j++)
+			{
+				if(makeMove(&b,&(moves[j])))
+				{
+					nLegal += 1;
+					data->pattern->rmobData[i] = 0;
+					data->pattern->dto[i] = 1;
+				}
+			}
 
-			int nLegal = 0;
+			uint8_t nResets = nLegal;
+
+			nMoves = generate_non_resets(&b, moves);
+
 
 			for(int j=0; j<nMoves;j++)
 			{
@@ -102,20 +118,25 @@ void* threadInitializePattern(void* arg)
 				data->stats.positionsPerScore[encodeFromRmob(rMob)]+=1;
 				data->stats.positionsPerFullScore[encodeFromRmob(rMob)][0]+=1;
 				data->pattern->rmobData[i] = rMob;
+				data->pattern->dto[i] = 0;
 				data->unset -= 1;
+			}
+			else if(nResets==0)
+			{
+				data->pattern->accrual[i] = ((nLegal < 64u) ? nLegal : 63u) << 1; //legal moves by white may be > 63, but by black max is 60, so accrual above 63 (in 7 bits) is not relevant
 			}
 			else
 			{
-				data->pattern->accrual[i] = ((uint8_t) nLegal) << 1; //legal moves by white may be > 63, but by black max is 60, so accrual above 63 (in 7 bits) is not relevant
-				data->pattern->rmobData[i] = -127;
-				data->pattern->dto[i] = 1; //alpha of a position which is not checkmated/stalemated in 0 is checkmated in 1
+				data->pattern->accrual[i] = 1 + (((nLegal < 64u) ? nLegal : 63u) << 1);
+				data->stats.positionsPerScore[128]+=1;
+				data->stats.positionsPerFullScore[128][1]+=1;
 			}
 
 
 		}
 		else
 		{
-			data->pattern->rmobData[i] = -127;
+			data->pattern->rmobData[i] = -128;
 			data->pattern->accrual[i] = 1;
 		}
 	}
@@ -194,7 +215,7 @@ void updatePatternStatistics(ThreadData* data)
 	{
 		data->pattern->nLegal += (data+j)->nLegal;
 
-		for(int i=1; i<255;i++)
+		for(int i=1; i<256;i++)
 		{
 			data->pattern->stats->positionsPerScore[i] += (data+j)->stats.positionsPerScore[i];
 			for(int k=0; k<2048; k++)
@@ -223,12 +244,16 @@ void printFileStats(TBFile* file)
 	{
 		printf(j ? "Black to play : ": "White to Play : ");
 		printf("%" PRIu64 " legal positions\n", file->nLegal[j]);
-		for(int i= j ? 1 : 255; j ? (i < 256) : (i > 0); j ? (i++) : (i--))
+		for(int i= (j ? 1 : 255); j ? (i < 256) : (i > 0); j ? (i++) : (i--))
 		{
 			if(file->stats[j]->positionsPerScore[i] > 0)
 			{
 				printRmob(buffer, j ? -rMobFromEncode(i) : rMobFromEncode(i));
 				printf("%s : %" PRIu64 " positions\n", buffer, file->stats[j]->positionsPerScore[i]);
+				for(int k = 0; k < 2028; k++)
+					if(file->stats[j]->positionsPerFullScore[i][k])
+						printf("In %d moves : %" PRIu64 " positions\n", k, file->stats[j]->positionsPerFullScore[i][k]);
+				printf("\n");
 
 			}
 		}
@@ -273,6 +298,7 @@ void processFile(TBFile* file)
 			patterns[1] = (TBPattern*) malloc(sizeof(TBPattern));
 			memcpy(patterns[1],patterns[0],sizeof(TBPattern));
 			patterns[1]->sideToPlay = 1;
+			printMaterialPattern(patterns[1]->pattern, patterns[1]->materialKey, patterns[1]->sumOfRanks, patterns[1]->sideToPlay);
 		}
 		else
 		{
@@ -307,7 +333,7 @@ void processFile(TBFile* file)
 		{
 			file->nLegal[j] += patterns[j]->nLegal;
 
-			for(int l=1; l<255;l++)
+			for(int l=1; l<256;l++)
 			{
 				file->stats[j]->positionsPerScore[l] += patterns[j]->stats->positionsPerScore[l];
 				for(int k=0; k<2048; k++)
@@ -397,10 +423,14 @@ void* threadUpdateMatesStalemates(void* arg)
 				if(makeMove(&b, &(moves[j])))
 				{
 					uint64_t index = data->pattern->pawnful ? boardToIndexPawnful(&b, data->otherSide, boardToIndex) : boardToIndexPawnless(&b, data->otherSide, boardToIndex);
+
 					if(data->otherSide->accrual[index] & 1)
 					{
+
 						int8_t candidateRmob = - data->otherSide->rmobData[index];
+
 						uint16_t candidateDto = (candidateRmob > 0) ? (data->otherSide->dto[index] + 1) : data->otherSide->dto[index];
+
 						if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobData[i], data->pattern->dto[i]))
 						{
 							data->pattern->rmobData[i] = candidateRmob;
@@ -476,11 +506,9 @@ void processPattern(ThreadData* data[2])
 				}
 
 				for(int i=0; i<nThreads;i++)
-										nUpdated+=(data[j]+i)->updated;
+					 nUpdated+=(data[j]+i)->updated;
 			}
 			dtoThreshold++;
-
-
 		}
 	}
 }

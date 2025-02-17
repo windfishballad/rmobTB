@@ -70,7 +70,7 @@ inline int8_t rMobFromEncode(uint8_t encode)
 
 inline uint8_t encodeFromRmob(int8_t rMob)
 {
-	return (uint8_t) (128 + rMob);
+	return (uint8_t) (128 + (int16_t) rMob);
 }
 
 void printRmob(char* res, int8_t rMob);
