@@ -166,11 +166,11 @@ void initPatterns()
 								pattern.sumOfRanks = l - (nPawns ? 0 : 1);
 								pattern.sideToPlay = us;
 								completeTBPattern(&pattern);
+								TBPatterns[key] = (TBPattern*) malloc(sizeof(TBPattern));
+								memcpy(TBPatterns[key], &pattern, sizeof(TBPattern));
 								if((!pattern.symmetric) || (!pattern.sideToPlay))
 								{
-									TBPatterns[key] = (TBPattern*) malloc(sizeof(TBPattern));
 									(*ptr++) = key;
-									memcpy(TBPatterns[key], &pattern, sizeof(TBPattern));
 									if(TBPatterns[key]->pawnful)
 									{
 										totalPawnful[nPieces]+=1;
@@ -184,8 +184,8 @@ void initPatterns()
 										*(pawnless[nPieces]+totalPawnless[nPieces]-1) = TBPatterns[key];
 									}
 									TBFiles[fileKey]->nFastIndex += TBPatterns[key]->nIndex;
-									TBPatterns[key]->fileKey = fileKey;
 								}
+								TBPatterns[key]->fileKey = fileKey;
 							}
 						}
 

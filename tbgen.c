@@ -90,7 +90,7 @@ void* threadInitializePattern(void* arg)
 
 					int flip = 0;
 
-					int key = key = TBKey(&b, &flip);
+					int key = TBKey(&b, &flip);
 
 					Board b2;
 
@@ -103,15 +103,11 @@ void* threadInitializePattern(void* arg)
 
 					uint64_t index = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
 
-					uint8_t candidateRmob = - TBPatterns[key]->rmobData[index];
+					int8_t candidateRmob = - TBPatterns[key]->rmobData[index];
 
 					uint16_t candidateDto = (candidateRmob > 0) ? (TBPatterns[key]->dto[index] + 1) : TBPatterns[key]->dto[index];
 
-					if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobData[i], data->pattern->dto[i]))
-					{
-						data->pattern->rmobData[i] = candidateRmob;
-						data->pattern->dto[i] = candidateDto;
-					}
+
 
 					if(b.epSquare)
 					{
@@ -128,18 +124,26 @@ void* threadInitializePattern(void* arg)
 								else
 									copyBoard(&b,&b2);
 
-								index = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
-								candidateRmob = - TBPatterns[key]->rmobData[index];
-								candidateDto = (candidateRmob > 0) ? (TBPatterns[key]->dto[index] + 1) : TBPatterns[key]->dto[index];
-								if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobData[i], data->pattern->dto[i]))
+								index = boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex);
+
+								int8_t newCandidateRmob = TBPatterns[key]->rmobData[index];
+								uint16_t newCandidateDto = TBPatterns[key]->dto[index] + 1;
+
+								if(greaterOrEqual(candidateRmob, candidateDto, newCandidateRmob, newCandidateDto))
 								{
-									data->pattern->rmobData[i] = candidateRmob;
-									data->pattern->dto[i] = candidateDto;
+									candidateRmob = newCandidateRmob;
+									candidateDto = newCandidateDto;
 								}
 
 								undoMove(&b, &epMoves[mep]);
 							}
 						}
+					}
+
+					if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobData[i], data->pattern->dto[i]))
+					{
+						data->pattern->rmobData[i] = candidateRmob;
+						data->pattern->dto[i] = candidateDto;
 					}
 
 					undoMove(&b, &(moves[j]));
@@ -346,26 +350,20 @@ void processFile(TBFile* file)
 		TBPattern* patterns[2]; //White to play and black to play
 		patterns[0] = TBPatterns[file->patternKeys[i]];
 
-		if(file->symmetric) //Create the black to play copy
-		{
-			patterns[1] = (TBPattern*) malloc(sizeof(TBPattern));
-			memcpy(patterns[1],patterns[0],sizeof(TBPattern));
-			patterns[1]->sideToPlay = 1;
-			printMaterialPattern(patterns[1]->pattern, patterns[1]->materialKey, patterns[1]->sumOfRanks, patterns[1]->sideToPlay);
-		}
-		else
-		{
-			patterns[1] = TBPatterns[file->patternKeys[i+1]];
-		}
+		patterns[1] = TBPatterns[file->patternKeys[i]+32];
+
+
 
 		//Initialize data for the TBPatterns
 
-		for(int j=0; j<2; j++)
+		for(int j=0; j < 2; j++)
 		{
 			loadDependencies(patterns[j]);
 			initializePattern(data[j], patterns[j]);
 			freeDependencies(patterns[j]);
 		}
+
+
 
 		for(int j=0; j<2; j++)
 		{
@@ -428,8 +426,6 @@ void processFile(TBFile* file)
 			free(data[j]);
 		}
 
-		if(file->symmetric)
-			free(patterns[1]);
 
 	}
 
