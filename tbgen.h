@@ -36,6 +36,7 @@ typedef struct ThreadData
 	TBStats stats;
 	int8_t rmobThreshold;
 	uint16_t dtoThreshold;
+	int8_t accrual;
 
 } ThreadData;
 
@@ -90,3 +91,10 @@ void saveCompressed(TBFile* file);
 void loadDependencies(TBPattern* pattern);
 
 void freeDependencies(TBPattern* pattern);
+
+void* threadAllocateXtraData(void* arg);
+
+void* threadUpdateRmob(void* arg);
+
+void* threadSetRmob(void* arg);
+

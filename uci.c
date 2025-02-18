@@ -290,6 +290,7 @@ void uciloop()
 				nThreads = atoi(str + strlen("setoption name Threads value "));
 				threads = (pthread_t*) realloc(threads, nThreads * sizeof(pthread_t));
 				printf("Threads set to %d\n", nThreads);
+				fflush(stdout);
 		}
 		if(strStartsWith(str, "countLegal1"))
 		{
@@ -349,6 +350,7 @@ void uciloop()
 			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
 			printf("Max indices: %" PRIu64 "\n", maxIndex);
 			printf("Max legal positions: %" PRIu64 "\n", maxLegal);
+			fflush(stdout);
 		}
 		if(strStartsWith(str, "countLegal2"))
 		{
@@ -435,6 +437,7 @@ void uciloop()
 			printf("Max legal moves: %" PRIu64 "\n", maxLegalMoves);
 			printf("Total resets: %" PRIu64 "\n", totalResetMoves);
 			printf("Total non-resets: %" PRIu64 "\n", totalNonResetMoves);
+			fflush(stdout);
 		}
 		if(strStartsWith(str, "countLegal3"))
 		{
@@ -496,6 +499,7 @@ void uciloop()
 			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
 			printf("Max indices: %" PRIu64 "\n", maxFastIndex);
 			printf("Max legal positions: %" PRIu64 "\n", maxLegal);
+			fflush(stdout);
 		}
 
 		if(strStartsWith(str, "generate"))
@@ -505,6 +509,8 @@ void uciloop()
 			int n = atoi(ptr);
 
 			maxCardinality=n;
+
+			printf("\n\n");
 
 			struct timeval time;
 			gettimeofday(&time, NULL);
@@ -540,6 +546,7 @@ void uciloop()
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
 			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+			fflush(stdout);
 		}
 
 	}

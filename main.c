@@ -40,6 +40,7 @@ int main(int argc, char** argv) {
 	prepareFolders();
 
 	printf("Initialization complete\n");
+	fflush(stdout);
 
 
 
