@@ -71,13 +71,15 @@ void* threadInitializePattern(void* arg)
 			data->nLegal += 1;
 			data->unset +=1;
 			data->pattern->dto[i]=0;
+			data->pattern->dtos[0][i]=0;
+			data->pattern->dtos[1][i]=0;
 
 			uint8_t nLegal = 0, nResets = 0;
 
 			int nMoves = generate_resets(&b, moves);
 
-			data->pattern->rmobData[i] = -127;
-			data->pattern->dto[i] = 1; //alpha of a position which is not checkmated/stalemated in 0 is checkmated in 1
+			data->pattern->rmobData[i] = -127; //prior alpha is checkmated
+
 
 			//Set the rmob at the best value attainable by a reset, it is an alpha which will be updated if a better non-reset is ever encountered
 
@@ -176,14 +178,15 @@ void* threadInitializePattern(void* arg)
 				data->stats.positionsPerScore[encodeFromRmob(rMob)]+=1;
 				data->stats.positionsPerFullScore[encodeFromRmob(rMob)][0]+=1;
 				data->pattern->rmobData[i] = rMob;
-				data->pattern->dto[i] = 0;
+				data->pattern->dto[i] = 6144;
 				data->unset -= 1;
 			}
 			else if(!(nLegal > nResets)) //Position value is its best reset
 			{
 				data->pattern->accrual[i] = 1 + (((nLegal < 64u) ? nLegal : 63u) << 1);
+				data->pattern->dto[i] += 6144;
 				data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
-				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]]+=1;
+				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]&2047]+=1;
 			}
 			else
 			{
@@ -196,6 +199,11 @@ void* threadInitializePattern(void* arg)
 			data->pattern->accrual[i] = 1;
 			data->pattern->dto[i] = 0;
 		}
+		data->pattern->rmobs[0][i] = data->pattern->rmobData[i];
+		data->pattern->rmobs[1][i] = data->pattern->rmobData[i];
+		data->pattern->dtos[0][i] = data->pattern->dto[i] & 2047;
+		data->pattern->dtos[1][i] = data->pattern->dto[i] & 2047;
+
 	}
 
 	return NULL;
@@ -209,6 +217,11 @@ void initializePattern(ThreadData* data, TBPattern* pattern)
 	pattern->dto = (uint16_t*) malloc(pattern->nIndex * sizeof(uint16_t));
 	pattern->xtraData = (char**) malloc(pattern->nIndex * sizeof(char*));
 	pattern->stats = (TBStats*) calloc(1, sizeof(TBStats));
+	for(int i=0; i<2; i++)
+	{
+		pattern->dtos[i] = (uint16_t*) malloc(pattern->nIndex * sizeof(uint16_t));
+		pattern->rmobs[i] = (int8_t*) malloc(pattern->nIndex * sizeof(int8_t));
+	}
 
 
 
@@ -260,7 +273,7 @@ void* threadFreeXtraData(void* arg)
 	ThreadData* data = (ThreadData*) arg;
 
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
-		if((data->pattern->dto[i] & 63488))
+		if((data->pattern->dtos[0][i] & 63488) || (data->pattern->dtos[1][i] & 63488))
 			free(data->pattern->xtraData[i]);
 
 	return NULL;
@@ -425,6 +438,11 @@ void processFile(TBFile* file)
 			free(patterns[j]->rmobData);
 			free(patterns[j]->dto);
 			free(data[j]);
+			for(int k=0; k<2; k++)
+			{
+				free(patterns[j]->dtos[k]);
+				free(patterns[j]->rmobs[k]);
+			}
 		}
 
 
@@ -496,9 +514,9 @@ void* threadUpdateMatesStalemates(void* arg)
 
 						int8_t candidateRmob = - data->otherSide->rmobData[index];
 
-						uint16_t candidateDto = (candidateRmob > 0) ? (data->otherSide->dto[index] + 1) : data->otherSide->dto[index];
+						uint16_t candidateDto = (candidateRmob > 0) ? ((data->otherSide->dto[index]&2047) + 1) : (data->otherSide->dto[index] & 2047);
 
-						if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobData[i], data->pattern->dto[i]))
+						if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobData[i], data->pattern->dto[i] & 2047))
 						{
 							data->pattern->rmobData[i] = candidateRmob;
 							data->pattern->dto[i] = candidateDto;
@@ -515,30 +533,32 @@ void* threadUpdateMatesStalemates(void* arg)
 			if(!unknowOutcomes)
 			{
 				data->pattern->accrual[i] += 1;
+				data->pattern->dto[i] += 6144;
 				data->unset -= 1;
 				data->updated += 1;
 				data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
-				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]]+=1;
-				if(data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] < data->pattern->dto[i])
+				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]&2047]+=1;
+				if(data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] < (data->pattern->dto[i]&2047))
 				{
-					data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] = data->pattern->dto[i];
+					data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] = data->pattern->dto[i] & 2047;
 					boardToFen(&b, 1, data->stats.longestFenPerScore[encodeFromRmob(data->pattern->rmobData[i])]);
 				}
 			}
-			else if(greaterOrEqual(data->pattern->rmobData[i], data->pattern->dto[i], data->rmobThreshold, data->dtoThreshold))
+			else if(greaterOrEqual(data->pattern->rmobData[i], data->pattern->dto[i]&2047, data->rmobThreshold, data->dtoThreshold))
 			{
 				data->pattern->accrual[i] += 1;
+				data->pattern->dto[i] += 6144;
 				data->unset -= 1;
 				data->updated += 1;
 				data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
-				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]]+=1;
-				if(data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] < data->pattern->dto[i])
+				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]&2047]+=1;
+				if(data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] < (data->pattern->dto[i]&2047))
 				{
-					data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] = data->pattern->dto[i];
+					data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] = data->pattern->dto[i]&2047;
 					boardToFen(&b, 1, data->stats.longestFenPerScore[encodeFromRmob(data->pattern->rmobData[i])]);
 				}
 			}
-			else if(data->pattern->rmobData[i] >= data->rmobThreshold)
+			else if(data->pattern->rmobData[i] >= data->rmobThreshold) //position has higher alpha so we need to keep iterating
 				data->updated += 1;
 
 		}
@@ -547,84 +567,6 @@ void* threadUpdateMatesStalemates(void* arg)
 	return NULL;
 }
 
-void* threadUpdateRmob(void* arg)
-{
-
-	ThreadData* data = (ThreadData*) arg;
-
-	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
-	{
-		if(!(data->pattern->accrual[i] & 1)) //Position unset, which implies legal
-		{
-			Board b;
-			Move moves[256];
-			indexToBoard(i, &b, data->pattern, 1);
-
-			int nMoves = generate_non_resets(&b, moves);
-			int unknowOutcomes = 0;
-
-			for(int j=0; j < nMoves; j++)
-			{
-				if(makeMove(&b, &(moves[j])))
-				{
-
-					uint64_t index = data->pattern->pawnful ? boardToIndexPawnful(&b, data->otherSide, boardToIndex) : boardToIndexPawnless(&b, data->otherSide, boardToIndex);
-
-					if(data->otherSide->accrual[index] & 1)
-					{
-
-						int8_t candidateRmob = - data->otherSide->rmobData[index];
-
-						uint16_t candidateDto = (candidateRmob > 0) ? (data->otherSide->dto[index] + 1) : data->otherSide->dto[index];
-
-						if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobData[i], data->pattern->dto[i]))
-						{
-							data->pattern->rmobData[i] = candidateRmob;
-							data->pattern->dto[i] = candidateDto;
-						}
-					}
-					else
-					{
-						unknowOutcomes = 1;
-					}
-					undoMove(&b, &(moves[j]));
-				}
-			}
-
-			if(!unknowOutcomes)
-			{
-				data->pattern->accrual[i] += 1;
-				data->unset -= 1;
-				data->updated += 1;
-				data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
-				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]]+=1;
-				if(data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] < data->pattern->dto[i])
-				{
-					data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] = data->pattern->dto[i];
-					boardToFen(&b, 1, data->stats.longestFenPerScore[encodeFromRmob(data->pattern->rmobData[i])]);
-				}
-			}
-			else if(greaterOrEqual(data->pattern->rmobData[i], data->pattern->dto[i], data->rmobThreshold, data->dtoThreshold))
-			{
-				data->pattern->accrual[i] += 1;
-				data->unset -= 1;
-				data->updated += 1;
-				data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
-				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]]+=1;
-				if(data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] < data->pattern->dto[i])
-				{
-					data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] = data->pattern->dto[i];
-					boardToFen(&b, 1, data->stats.longestFenPerScore[encodeFromRmob(data->pattern->rmobData[i])]);
-				}
-			}
-			else if(data->pattern->rmobData[i] >= data->rmobThreshold)
-				data->updated += 1;
-
-		}
-	}
-
-	return NULL;
-}
 
 void* threadSet(void* arg)
 {
@@ -718,6 +660,8 @@ void processPattern(ThreadData* data[2])
 	}
 
 
+
+
 	for(int j=0; j<2; j++)
 	{
 		for(int i=0; i<nThreads; i++)
@@ -731,6 +675,7 @@ void processPattern(ThreadData* data[2])
 			pthread_join(threads[i], NULL);
 		}
 	}
+
 
 
 	//Positions still unset are potentially path-dependent
@@ -806,6 +751,7 @@ void processPattern(ThreadData* data[2])
 	}
 
 	*/
+
 }
 
 

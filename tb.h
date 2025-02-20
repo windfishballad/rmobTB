@@ -136,8 +136,10 @@ typedef struct TBPattern {
 	int touched;
 	int8_t* rmobData; //one per index from -126 (-0.0) to 126(+G0.0); -127 means illegal, 0 "real draw) which starts at G63.0
 	uint8_t* accrual; //first bit indicate position is set, then 7 bits for number of legal moves
-	uint16_t* dto; //11 bits the dto, 5 bits for the size of extra data
-	char** xtraData; //one per index, only allocated for path-independent indices
+	uint16_t* dto; //11 bits the dto, 2 bits to indicate if set or not at the current accruals being processed
+	int8_t* rmobs[2]; //alphas for the current accruals being processed
+	uint16_t* dtos[2]; //alphas for the current accrual being processed (11 bis), size of extra data for positive/negative accruals (5 bits)
+	char** xtraData; //to dump the extra data needed to reconstruct what needs to be from the accruals
 	TBStats* stats;
 } TBPattern;
 
