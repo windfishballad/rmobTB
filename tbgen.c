@@ -5,6 +5,7 @@
  *      Author: david
  */
 
+#define _GNU_SOURCE
 
 #include <inttypes.h>
 #include <pthread.h>
@@ -15,6 +16,8 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sched.h>
+#include <sys/mman.h>
 
 #include "board.h"
 #include "uci.h"
@@ -26,35 +29,51 @@
 char rmobPath[1000];
 char dtoPath[1000];
 char xtraPath[1000];
-char tempPath[1000];
-char statsPath[1000];
+char tempRmobPath[1000];
+char tempDtoPath[1000];
+char tempXtraPath[1000];
 
 void prepareFolders()
 {
+
+	strcpy(rmobPath, "/mnt/ssd-0/rMob");
+	strcpy(dtoPath, "/mnt/hdd-0/dto");
+	strcpy(xtraPath, "/mnt/hdd-1/xtra");
+	strcpy(tempRmobPath, "/mnt/ssd-0/tempRmob");
+	strcpy(tempDtoPath, "/mnt/ssd-1/tempDto");
+	strcpy(tempXtraPath, "/mnt/ssd-0/tempXtra");
+
+
+	/*
 	strcpy(rmobPath, "/home/david/dev/rmobTB/rMob");
 	strcpy(dtoPath, "/home/david/dev/rmobTB/dto");
-	strcpy(xtraPath, "/home/david/dev/rmobTB/rMob");
-	strcpy(tempPath, "/home/david/dev/rmobTB/temp");
-
+	strcpy(xtraPath, "/home/david/dev/rmobTB/xtra");
+	strcpy(tempRmobPath, "/home/david/dev/rmobTB/temp");
+	strcpy(tempDtoPath, "/home/david/dev/rmobTB/temp");
+	strcpy(tempXtraPath, "/home/david/dev/rmobTB/temp");
+	*/
 
 	struct stat s;
 
 	if(stat(rmobPath, &s) != 0)
-		mkdir(rmobPath, 0700);
+		mkdir(rmobPath, 0777);
 
 
 	if(stat(dtoPath, &s) != 0)
-		mkdir(dtoPath, 0700);
-
+		mkdir(dtoPath, 0777);
 
 	if(stat(xtraPath, &s) != 0)
-		mkdir(xtraPath, 0700);
+		mkdir(xtraPath, 0777);
 
-	if(stat(tempPath, &s) != 0)
-		mkdir(tempPath, 0700);
+	if(stat(tempRmobPath, &s) != 0)
+		mkdir(tempRmobPath, 0777);
 
-	if(stat(statsPath, &s) != 0)
-			mkdir(statsPath, 0700);
+	if(stat(tempDtoPath, &s) != 0)
+			mkdir(tempDtoPath, 0777);
+
+	if(stat(tempXtraPath, &s) != 0)
+				mkdir(tempXtraPath, 0777);
+
 
 }
 
@@ -212,15 +231,25 @@ void* threadInitializePattern(void* arg)
 void initializePattern(ThreadData* data, TBPattern* pattern)
 {
 	pattern->nLegal = 0;
-	pattern->rmobData = (int8_t*) malloc(pattern->nIndex * sizeof(int8_t));
-	pattern->accrual = (uint8_t*) malloc(pattern->nIndex * sizeof(uint8_t));
-	pattern->dto = (uint16_t*) malloc(pattern->nIndex * sizeof(uint16_t));
-	pattern->xtraData = (char**) malloc(pattern->nIndex * sizeof(char*));
+
+	pattern->rmobData = (int8_t*) aligned_alloc(1<<21, pattern->nIndex * sizeof(int8_t));
+	pattern->accrual = (uint8_t*) aligned_alloc(1 << 21, pattern->nIndex * sizeof(uint8_t));
+	pattern->dto = (uint16_t*) aligned_alloc(1 << 21, pattern->nIndex * sizeof(uint16_t));
+	pattern->xtraData = (char**) aligned_alloc(1 << 21, pattern->nIndex * sizeof(char*));
+
+	madvise(pattern->rmobData, pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
+	madvise(pattern->accrual, pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
+	madvise(pattern->dto, pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
+	madvise(pattern->xtraData, pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
+
+
 	pattern->stats = (TBStats*) calloc(1, sizeof(TBStats));
 	for(int i=0; i<2; i++)
 	{
-		pattern->dtos[i] = (uint16_t*) malloc(pattern->nIndex * sizeof(uint16_t));
-		pattern->rmobs[i] = (int8_t*) malloc(pattern->nIndex * sizeof(int8_t));
+		pattern->dtos[i] = (uint16_t*) aligned_alloc(1 << 21, pattern->nIndex * sizeof(uint16_t));
+		pattern->rmobs[i] = (int8_t*) aligned_alloc(1 << 21, pattern->nIndex * sizeof(int8_t));
+		madvise(pattern->dtos[i], pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
+		madvise(pattern->rmobs[i], pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
 	}
 
 
@@ -359,6 +388,10 @@ void processFile(TBFile* file)
 		for(int j=0; j<2; j++)
 		{
 			data[j] = (ThreadData*) calloc(nThreads, sizeof(ThreadData));
+			for(int k=0; k<nThreads; k++)
+			{
+				(data[j]+k)->core= cores[k];
+			}
 		}
 
 		TBPattern* patterns[2]; //White to play and black to play
@@ -382,7 +415,10 @@ void processFile(TBFile* file)
 		for(int j=0; j<2; j++)
 		{
 			for(int k=0; k<nThreads; k++)
+			{
 				(data[j]+k)->otherSide = data[1-j]->pattern;
+			}
+
 		}
 
 		//Compute the tablebase
@@ -491,6 +527,15 @@ void* threadUpdateMatesStalemates(void* arg)
 
 	ThreadData* data = (ThreadData*) arg;
 
+
+	pthread_t me = pthread_self();
+	cpu_set_t cpuset;
+
+	CPU_ZERO(&cpuset);
+	CPU_SET(data->core, &cpuset);
+	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
+
+
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
 	{
 		if(!(data->pattern->accrual[i] & 1)) //Position unset, which implies legal
@@ -530,7 +575,7 @@ void* threadUpdateMatesStalemates(void* arg)
 				}
 			}
 
-			if(!unknowOutcomes)
+			if((!unknowOutcomes) || greaterOrEqual(data->pattern->rmobData[i], data->pattern->dto[i]&2047, data->rmobThreshold, data->dtoThreshold))
 			{
 				data->pattern->accrual[i] += 1;
 				data->pattern->dto[i] += 6144;
@@ -544,20 +589,6 @@ void* threadUpdateMatesStalemates(void* arg)
 					boardToFen(&b, 1, data->stats.longestFenPerScore[encodeFromRmob(data->pattern->rmobData[i])]);
 				}
 			}
-			else if(greaterOrEqual(data->pattern->rmobData[i], data->pattern->dto[i]&2047, data->rmobThreshold, data->dtoThreshold))
-			{
-				data->pattern->accrual[i] += 1;
-				data->pattern->dto[i] += 6144;
-				data->unset -= 1;
-				data->updated += 1;
-				data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
-				data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]&2047]+=1;
-				if(data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] < (data->pattern->dto[i]&2047))
-				{
-					data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] = data->pattern->dto[i]&2047;
-					boardToFen(&b, 1, data->stats.longestFenPerScore[encodeFromRmob(data->pattern->rmobData[i])]);
-				}
-			}
 			else if(data->pattern->rmobData[i] >= data->rmobThreshold) //position has higher alpha so we need to keep iterating
 				data->updated += 1;
 
@@ -567,10 +598,108 @@ void* threadUpdateMatesStalemates(void* arg)
 	return NULL;
 }
 
+/*
+void* threadUpdateRmob(void* arg)
+{
+
+	ThreadData* data = (ThreadData*) arg;
+
+	pthread_t me = pthread_self();
+	cpu_set_t cpuset;
+
+	CPU_ZERO(&cpuset);
+	CPU_SET(data->core, &cpuset);
+	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
+
+	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
+	{
+		if((!(data->pattern->dto[i] & 2048)) || (!(data->pattern->dto[i] & 4096))) //Position unset, which implies legal
+		{
+			Board b;
+			Move moves[256];
+			indexToBoard(i, &b, data->pattern, 1);
+
+			int nMoves = generate_non_resets(&b, moves);
+			int unknowOutcomes[2]= {0, 0};
+
+			for(int j=0; j < nMoves; j++)
+			{
+				if(makeMove(&b, &(moves[j])))
+				{
+
+					uint64_t index = data->pattern->pawnful ? boardToIndexPawnful(&b, data->otherSide, boardToIndex) : boardToIndexPawnless(&b, data->otherSide, boardToIndex);
+
+					for(int k=0; k<2; k++)
+					{
+
+						if(data->otherSide->dto[index] & (2048 << k))
+						{
+
+							int8_t candidateRmob = - data->otherSide->rmobs[1-k][index];
+
+							uint16_t candidateDto = (candidateRmob > 0) ? ((data->otherSide->dtos[1-k][index]&2047) + 1) : (data->otherSide->dtos[1-k][index] & 2047);
+
+							if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobs[k][i], data->pattern->dtos[k][i] & 2047))
+							{
+								data->pattern->rmobs[k][i] = candidateRmob;
+								data->pattern->dtos[k][i] = candidateDto;
+							}
+						}
+						else
+						{
+							unknowOutcomes = 1;
+						}
+
+					}
+					undoMove(&b, &(moves[j]));
+				}
+			}
+
+			for(int k=0; k<2; k++)
+			{
+				if((!unknowOutcomes[k]) || greaterOrEqual(data->pattern->rmobs[k][i], data->pattern->dto[k][i]&2047, data->rmobThreshold, data->dtoThreshold))
+				{
+					data->pattern->dto[i] |= (2048 << k);
+					data->updated += 1;
+					if(k==1 && (data->rmobThreshold == (data->pattern->accrual >> 1))) //position is set at its native accrual
+					{
+						data->pattern->rmobData[i] = data->pattern->rmobs[1][i];
+						data->pattern->dto[i] = (data->patterns->dtos[1][i] & 2047) | 4096;
+						data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
+						data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]&2047]+=1;
+						if(data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] < (data->pattern->dto[i]&2047))
+						{
+							data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] = data->pattern->dto[i] & 2047;
+							boardToFen(&b, 1, data->stats.longestFenPerScore[encodeFromRmob(data->pattern->rmobData[i])]);
+						}
+					}
+
+				}
+				else if(data->pattern->rmobData[i] >= data->rmobThreshold) //position has higher alpha so we need to keep iterating
+					data->updated += 1;
+			}
+
+		}
+	}
+
+	return NULL;
+}
+*/
 
 void* threadSet(void* arg)
 {
 	ThreadData* data = (ThreadData*) arg;
+
+
+
+	pthread_t me = pthread_self();
+	cpu_set_t cpuset;
+
+
+	CPU_ZERO(&cpuset);
+	CPU_SET(data->core, &cpuset);
+	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
+
 
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
 	{
@@ -592,6 +721,13 @@ void* threadSet(void* arg)
 void* threadSetRmob(void* arg)
 {
 	ThreadData* data = (ThreadData*) arg;
+
+	pthread_t me = pthread_self();
+	cpu_set_t cpuset;
+
+	CPU_ZERO(&cpuset);
+	CPU_SET(data->core, &cpuset);
+	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
 
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
 	{
@@ -680,12 +816,6 @@ void processPattern(ThreadData* data[2])
 
 	//Positions still unset are potentially path-dependent
 	//We need to answer the question: what is the rmob score of position X reached with accrual Y (where Y is at worst is current G-value)
-	//Outer loop is in accrual, starting from +/-G1.0
-	//Inner loop is in rmob score, starting from +/- G1.0 as well
-	//So after first step of outer loop, we know the rmob value of every position reached with accrual of G1.0/-G1.0
-	//We keep going on. When a position has the same value for accrual GX.0 and -GX.0, then it is its value for any higher accrual no need to revisit it.
-	//Baring reset, one can only improve current accrual so any step of outer loop only depends on knowing the previous iterations of the loop, or already
-	//completed patterns.
 
 	/*
 
@@ -697,8 +827,9 @@ void processPattern(ThreadData* data[2])
 			unset = (data[j]+i)->unset;
 		}
 
-	for(int8_t accrual = 125; (unset > 0) && (accrual > 0); accrual--)
+	for(int8_t accrual = 125; (unset > 0) && (accrual > 0); accrual--) //We set all the G.. in decreasing order, assuming it is the position's accrual
 	{
+
 		for(int j=0; j<2; j++)
 		{
 			for(int i=0; i<nThreads; i++)
@@ -706,45 +837,85 @@ void processPattern(ThreadData* data[2])
 				(data[j]+i)->accrual = accrual;
 			}
 		}
-		for(int8_t rmobThreshold = 125; (unset > 0) && (rmobThreshold > 0); rmobThreshold--)
-		{
-			int nUpdated = 1;
 
-			uint16_t dtoThreshold=1;
+		if(accrual<=124)
+		{
+			int nUpdated=1;
+			uint16_t dtoThreshold = 1;
+
+			//We first find those positions that are +/- G(accrual-1) as this is unconditional. This is like a mate/stalemate search.
 
 			for(int i=0; i<nThreads; i++)
 			{
 				for(int j=0; j<2; j++)
-					(data[j]+i)->rmobThreshold = rmobThreshold;
+					(data[j]+i)->rmobThreshold = rMobThreshold;
 			}
 
 			while(nUpdated)
 			{
-			for(int j=0; j<2; j++)
+				nUpdated=0;
+				for(int j=0; j<2; j++)
 				{
 					for(int i=0; i<nThreads; i++)
 					{
-						(data[j]+i)->updated = 0;
-						(data[j]+i)->dtoThreshold = dtoThreshold;
-						pthread_create((threads+i), NULL, threadUpdateRmob, (void*) (data[j]+i));
+							(data[j]+i)->updated = 0;
+							(data[j]+i)->dtoThreshold = dtoThreshold;
+					}
+
+					for(int i=0; i<nThreads; i++)
+					{
+						pthread_create((threads+i), NULL, threadUpdateMatesStalemates, (void*) (data[j]+i));
 					}
 					for(int i=0; i<nThreads; i++)
 					{
 						pthread_join(threads[i], NULL);
 					}
+
+					for(int i=0; i<nThreads;i++)
+						 nUpdated+=(data[j]+i)->updated;
 				}
-				dtoThreshold += 1;
+				dtoThreshold++;
 			}
 
 
-			for(int j=0; j<2; j++)
-				for(int i=0; i<nThreads; i++)
-				{
-					unset = (data[j]+i)->unset;
-				}
 		}
 
-		//Those that are left are valued at best of their alpha and the accrual
+		//Now we know for anything left at accrual Gaccrual, Gaccrual in 0 is a beta; at accrual -Gaccrual, -Gaccrual in 0 is an alpha
+
+
+		int nUpdated = 1;
+
+		uint16_t dtoThreshold=1;
+
+		for(int i=0; i<nThreads; i++)
+		{
+			for(int j=0; j<2; j++)
+				(data[j]+i)->rmobThreshold = rmobThreshold;
+		}
+
+		while(nUpdated)
+		{
+		for(int j=0; j<2; j++)
+			{
+				for(int i=0; i<nThreads; i++)
+				{
+					(data[j]+i)->updated = 0;
+					pthread_create((threads+i), NULL, threadUpdateRmob, (void*) (data[j]+i));
+				}
+				for(int i=0; i<nThreads; i++)
+				{
+					pthread_join(threads[i], NULL);
+				}
+			}
+		}
+
+
+		for(int j=0; j<2; j++)
+			for(int i=0; i<nThreads; i++)
+			{
+				unset = (data[j]+i)->unset;
+			}
+
 
 
 
@@ -752,26 +923,28 @@ void processPattern(ThreadData* data[2])
 
 	*/
 
+
 }
 
 
 void saveUncompressed(TBPattern* pattern)
 {
 
-	char filePath[3][1025];
+	char filePath[2][1025];
 
-	strcpy(filePath[0], tempPath);
+	strcpy(filePath[0], tempRmobPath);
+	strcpy(filePath[1], tempDtoPath);
 
 	strcat(filePath[0],"/");
 	strcat(filePath[0],pattern->pattern);
-	strcpy(filePath[1],filePath[0]);
-	strcpy(filePath[2],filePath[0]);
+	strcat(filePath[1],"/");
+	strcat(filePath[1],pattern->pattern);
+
 	strcat(filePath[0],".rmobU");
 	strcat(filePath[1],".dtoU");
-	strcat(filePath[2],".xtraU");
 
-	pthread_t writeThread[3];
-	ThreadWriteData* writeData = malloc(3 * sizeof(ThreadWriteData));
+	pthread_t writeThread[2];
+	ThreadWriteData* writeData = malloc(2 * sizeof(ThreadWriteData));
 
 
 	for(int i=0; i<2; i++)
@@ -840,7 +1013,7 @@ void loadDependencies(TBPattern* pattern)
 		for(int j=0; j<2; j++)
 		{
 			char filePath[1025];
-			strcpy(filePath,tempPath);
+			strcpy(filePath,j ? tempDtoPath : tempRmobPath);
 			strcat(filePath,"/");
 			strcat(filePath,TBPatterns[dependencyKeys[i]]->pattern);
 			strcat(filePath,j ? ".dtoU" : ".rmobU");

@@ -88,7 +88,7 @@ int generate_promotions(Board* b, Move* move)
 		int checker = squareBBToSquare(b->checkers);
 		validTargets &= b->checkers | betweenBB[checker][kingSquare];
 		break;
-	case 2:
+	default:
 		return 0;
 	}
 
@@ -144,7 +144,7 @@ int generate_en_passant(Board* b, Move* move)
 	uint64_t pieces=b->pieces[5][b->us];
 	int kingSquare = squareBBToSquare(b->pieces[0][b->us]);
 
-	if(popcnt(b->checkers) == 2)
+	if(popcnt(b->checkers) >= 2)
 		return 0;
 
 	// Pawn non-promotion moves
@@ -203,7 +203,7 @@ int generate_pawn_moves(Board* b, Move* move)
 		int checker = squareBBToSquare(b->checkers);
 		validTargets &= b->checkers | betweenBB[checker][kingSquare];
 		break;
-	case 2:
+	default:
 		return 0;
 	}
 
@@ -298,7 +298,7 @@ int generate_non_resets(Board* b, Move* move)
 		validTargets &= b->checkers | betweenBB[checker][kingSquare];
 		validKingTargets &= b->checkers | ~betweenBB[checker][kingSquare];
 		break;
-	case 2:
+	default:
 		goto multicheck;
 	}
 
@@ -484,7 +484,7 @@ int generate_captures(Board* b, Move* move)
 		validTargets &= b->checkers | betweenBB[checker][kingSquare];
 		validKingTargets &= b->checkers | ~betweenBB[checker][kingSquare];
 		break;
-	case 2:
+	default:
 		goto multicheck;
 	}
 
@@ -855,7 +855,7 @@ int generate(Board* b, Move* move)
 		validTargets &= b->checkers | betweenBB[checker][kingSquare];
 		validKingTargets &= b->checkers | ~betweenBB[checker][kingSquare];
 		goto evasions;
-	case 2:
+	default:
 		goto multicheck;
 	}
 

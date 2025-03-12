@@ -34,6 +34,9 @@ int main(int argc, char** argv) {
 	fillPawnPatterns();
 
 	initPatterns();
+	nThreads = GetCPUCount();
+	nCores=nThreads;
+	printf("%d CPU detected, setting threads to max by default\n", nThreads);
 	threads = (pthread_t*) malloc(nThreads * sizeof(pthread_t));
 
 

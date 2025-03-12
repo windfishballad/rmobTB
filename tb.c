@@ -5,6 +5,7 @@
  *      Author: david
  */
 
+#define _GNU_SOURCE
 
 #include <inttypes.h>
 #include <pthread.h>
@@ -13,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sched.h>
 
 #include "board.h"
 #include "uci.h"
@@ -55,6 +57,9 @@ uint32_t kingPatternsSize[2][6][5]; //cumulative per occupation of the pawn regi
 uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fast indices
 
 int nThreads=1;
+int nCores;
+int cores[2048];
+
 pthread_t* threads;
 int maxCardinality;
 
@@ -66,6 +71,8 @@ uint32_t *inverseCombinatorialMappings2, *inverseCombinatorialMappings3, *invers
 uint32_t* genericCombinatorials[5][65];
 uint32_t* genericCombinatorialsInverse[5][65];
 uint32_t combinatorialCoefficients[5][65];
+
+int cores[2048];
 
 TBPattern* TBPatterns[2097152];
 
@@ -1092,7 +1099,7 @@ int indexToBoard(uint64_t index, Board* board, TBPattern* pattern, int safe)
 	board->us = pattern->sideToPlay;
 
 	//Place the kings and lead piece
-	uint32_t current = index & pattern->kingPatternMask;
+	uint64_t current = index & pattern->kingPatternMask;
 
 	uint64_t leadPieceBB = 0;
 
@@ -1298,7 +1305,7 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 
 	uint32_t nPiecesInPawnRegion = 0;
 
-	uint32_t prequel=0;
+	uint64_t prequel=0;
 
 	if(file->pawnful)
 	{
@@ -1324,7 +1331,7 @@ int slowIndexToBoard(uint64_t index, Board* board, TBFile* file)
 
 	//Place the king and lead piece
 
-	uint32_t current = file->kingPatternIndex[board->us][prequel + (index % file->kingPatternSize[board->us][nPiecesInPawnRegion])];
+	uint64_t current = file->kingPatternIndex[board->us][prequel + (index % file->kingPatternSize[board->us][nPiecesInPawnRegion])];
 
 	index /= file->kingPatternSize[board->us][nPiecesInPawnRegion];
 
@@ -1704,6 +1711,13 @@ uint64_t boardToSlowIndex(Board* board, TBFile* file, int (*symmetry)(int))
 void* threadCountLegalPositions(void* arg)
 {
 	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) arg;
+	pthread_t me = pthread_self();
+	cpu_set_t cpuset;
+
+	CPU_ZERO(&cpuset);
+	CPU_SET(data->core, &cpuset);
+	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
+
 	Position pos;
 	int goodSoFar = 1;
 
@@ -1764,6 +1778,14 @@ void* threadCheckStability(void* arg)
 {
 
 	struct threadCountLegalPositionsArguments* data = (struct threadCountLegalPositionsArguments*) arg;
+
+	pthread_t me = pthread_self();
+	cpu_set_t cpuset;
+
+	CPU_ZERO(&cpuset);
+	CPU_SET(data->core, &cpuset);
+	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
+
 	Position pos;
 	Move moves[256];
 	int goodSoFar = 1;
@@ -2126,6 +2148,13 @@ void* threadCheckStability(void* arg)
 void* threadCountLegalPositions2(void* arg)
 {
 	struct threadCountLegalPositions2Arguments* data = (struct threadCountLegalPositions2Arguments*) arg;
+	pthread_t me = pthread_self();
+	cpu_set_t cpuset;
+
+	CPU_ZERO(&cpuset);
+	CPU_SET(data->core, &cpuset);
+	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
+
 	Board board;
 	for(uint64_t i=data->startIndex; i<data->startIndex+data->nPositions; i++)
 	{
@@ -2186,6 +2215,7 @@ void countLegalPositions(TBPattern* pattern)
 		(data+i)->cumResets = 0;
 		(data+i)->cumNonResets = 0;
 		(data+i)->maxLegal = 0;
+		(data+i)->core = cores[i];
 	}
 	for(uint64_t i=residual; i < (uint64_t) nThreads; i++)
 	{
@@ -2201,6 +2231,7 @@ void countLegalPositions(TBPattern* pattern)
 		(data+i)->cumResets = 0;
 		(data+i)->cumNonResets = 0;
 		(data+i)->maxLegal = 0;
+		(data+i)->core = cores[i];
 	}
 
 	for(int i=0;i<nThreads;i++)
@@ -2296,6 +2327,7 @@ void countLegalPositions3(TBFile* file)
 		(data+i)->file = file;
 		(data+i)->nLegal[0]=0;
 		(data+i)->nLegal[1]=0;
+		(data+i)->core = cores[i];
 	}
 	for(uint64_t i=residual; i < (uint64_t) nThreads; i++)
 	{
@@ -2304,6 +2336,7 @@ void countLegalPositions3(TBFile* file)
 		(data+i)->file = file;
 		(data+i)->nLegal[0]=0;
 		(data+i)->nLegal[1]=0;
+		(data+i)->core = cores[i];
 	}
 
 	for(int i=0;i<nThreads;i++)

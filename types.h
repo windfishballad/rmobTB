@@ -56,6 +56,11 @@ inline int max_int(int a, int b)
 	return (a > b) ? a : b;
 }
 
+inline int min_int(int a, int b)
+{
+	return (a > b) ? b : a;
+}
+
 int compare(const void* a, const void* b);
 
 int find_index(int x, int* sortedArray, int n);
@@ -72,5 +77,7 @@ inline uint64_t mul_hi64(uint64_t a, uint64_t b) {
 
 	return ((unsigned __int128) a) * ((unsigned __int128) b) >> 64;
 }
+
+int GetCPUCount();
 
 #endif /* TYPES_H_ */

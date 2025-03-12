@@ -4,12 +4,15 @@
  *  Created on: Dec 28, 2024
  *      Author: david
  */
-
+#define _GNU_SOURCE
 
 #include <stdint.h>
 #include <stdlib.h>
 
+#include <sched.h>
+
 #include "types.h"
+#include "tb.h"
 
 int sumsTo(int k, int n, int N, int offset, uint8_t* res)
 {
@@ -58,4 +61,23 @@ int find_index(int x, int* sortedArray, int n)
 	}
 	return find_index(x, sortedArray, mid);
 
+}
+
+int GetCPUCount()
+{
+	 cpu_set_t cs;
+	 CPU_ZERO(&cs);
+	 sched_getaffinity(0, sizeof(cs), &cs);
+
+	 int count = 0;
+	 for (int i = 0; i < 2048; i++)
+	 {
+		  if (CPU_ISSET(i, &cs))
+		  {
+			  cores[i]=count;
+			  count++;
+		  }
+	 }
+
+	 return count;
 }

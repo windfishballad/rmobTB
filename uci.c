@@ -287,7 +287,7 @@ void uciloop()
 		}
 		if(strStartsWith(str, "setoption name Threads value "))
 		{
-				nThreads = atoi(str + strlen("setoption name Threads value "));
+				nThreads = min_int(atoi(str + strlen("setoption name Threads value ")), nCores);
 				threads = (pthread_t*) realloc(threads, nThreads * sizeof(pthread_t));
 				printf("Threads set to %d\n", nThreads);
 				fflush(stdout);

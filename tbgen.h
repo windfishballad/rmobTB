@@ -19,6 +19,9 @@
 extern char rmobPath[1000];
 extern char dtoPath[1000];
 extern char xtraPath[1000];
+extern char tempDtoPath[1000];
+extern char tempDtoPath[1000];
+extern char tempXtraPath[1000];
 
 void prepareFolders();
 
@@ -37,6 +40,7 @@ typedef struct ThreadData
 	int8_t rmobThreshold;
 	uint16_t dtoThreshold;
 	int8_t accrual;
+	int core;
 
 } ThreadData;
 
