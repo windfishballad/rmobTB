@@ -35,23 +35,23 @@ char tempXtraPath[1000];
 
 void prepareFolders()
 {
-
+	/*
 	strcpy(rmobPath, "/mnt/ssd-0/rMob");
 	strcpy(dtoPath, "/mnt/hdd-0/dto");
 	strcpy(xtraPath, "/mnt/hdd-1/xtra");
 	strcpy(tempRmobPath, "/mnt/ssd-0/tempRmob");
 	strcpy(tempDtoPath, "/mnt/ssd-1/tempDto");
 	strcpy(tempXtraPath, "/mnt/ssd-0/tempXtra");
+	*/
 
 
-	/*
 	strcpy(rmobPath, "/home/david/dev/rmobTB/rMob");
 	strcpy(dtoPath, "/home/david/dev/rmobTB/dto");
 	strcpy(xtraPath, "/home/david/dev/rmobTB/xtra");
 	strcpy(tempRmobPath, "/home/david/dev/rmobTB/temp");
 	strcpy(tempDtoPath, "/home/david/dev/rmobTB/temp");
 	strcpy(tempXtraPath, "/home/david/dev/rmobTB/temp");
-	*/
+
 
 	struct stat s;
 
@@ -81,8 +81,16 @@ void* threadInitializePattern(void* arg)
 {
 	ThreadData* data = (ThreadData*) arg;
 
+	pthread_t me = pthread_self();
+	cpu_set_t cpuset;
+
+	CPU_ZERO(&cpuset);
+	CPU_SET(data->core, &cpuset);
+	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
+
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
 	{
+		data->pattern->dtoBeta[i]=0;
 		Board b;
 		Move moves[256];
 		if(indexToBoard(i, &b, data->pattern, 0))
@@ -90,12 +98,10 @@ void* threadInitializePattern(void* arg)
 			data->nLegal += 1;
 			data->unset +=1;
 			data->pattern->dto[i]=0;
-			data->pattern->dtos[0][i]=0;
-			data->pattern->dtos[1][i]=0;
 
 			uint8_t nLegal = 0, nResets = 0;
 
-			int nMoves = generate_resets(&b, moves);
+			int nMoves = generate_resets(&b, moves, data->pattern->movegenData);
 
 			data->pattern->rmobData[i] = -127; //prior alpha is checkmated
 
@@ -104,7 +110,7 @@ void* threadInitializePattern(void* arg)
 
 			for(int j=0; j<nMoves; j++)
 			{
-				if(makeMove(&b,&(moves[j])))
+				if(makeMove(&b,&(moves[j]), data->pattern->movegenData))
 				{
 					nLegal += 1;
 					nResets +=1;
@@ -122,22 +128,22 @@ void* threadInitializePattern(void* arg)
 
 					b2.epSquare = 0;
 
-					uint64_t index = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key], boardToIndex);
+					uint64_t index = TBPatterns[key]->pawnful ? boardToIndexPawnful(&b2, TBPatterns[key]->copies[data->numaNode], boardToIndex) : boardToIndexPawnless(&b2, TBPatterns[key]->copies[data->numaNode], boardToIndex);
 
 					int8_t candidateRmob = - TBPatterns[key]->rmobData[index];
 
-					uint16_t candidateDto = (candidateRmob > 0) ? (TBPatterns[key]->dto[index] + 1) : TBPatterns[key]->dto[index];
+					uint16_t candidateDto = (candidateRmob > 0) ? ((TBPatterns[key]->dto[index]&2047) + 1) : (TBPatterns[key]->dto[index]&2047);
 
 
 
 					if(b.epSquare)
 					{
 						Move epMoves[2];
-						int nep = generate_en_passant(&b, epMoves);
+						int nep = generate_en_passant(&b, epMoves, data->pattern->movegenData);
 
 						for(int mep=0; mep < nep; mep++)
 						{
-							if(makeMove(&b, &epMoves[mep]))
+							if(makeMove(&b, &epMoves[mep], data->pattern->movegenData))
 							{
 								key = TBKey(&b, &flip);
 								if(flip)
@@ -148,7 +154,7 @@ void* threadInitializePattern(void* arg)
 								index = boardToIndexPawnful(&b2, TBPatterns[key], boardToIndex);
 
 								int8_t newCandidateRmob = TBPatterns[key]->rmobData[index];
-								uint16_t newCandidateDto = TBPatterns[key]->dto[index] + 1;
+								uint16_t newCandidateDto = (TBPatterns[key]->dto[index]&2047) + 1;
 
 								if(greaterOrEqual(candidateRmob, candidateDto, newCandidateRmob, newCandidateDto))
 								{
@@ -172,7 +178,7 @@ void* threadInitializePattern(void* arg)
 			}
 
 
-			nMoves = generate_non_resets(&b, moves);
+			nMoves = generate_non_resets(&b, moves, data->pattern->movegenData);
 
 
 			for(int j=0; j<nMoves;j++)
@@ -181,7 +187,7 @@ void* threadInitializePattern(void* arg)
 					nLegal++;
 				else
 				{
-					if(makeMove(&b,&moves[j]))
+					if(makeMove(&b,&moves[j], data->pattern->movegenData))
 					{
 						nLegal++;
 						undoMove(&b, &moves[j]);
@@ -218,10 +224,6 @@ void* threadInitializePattern(void* arg)
 			data->pattern->accrual[i] = 1;
 			data->pattern->dto[i] = 0;
 		}
-		data->pattern->rmobs[0][i] = data->pattern->rmobData[i];
-		data->pattern->rmobs[1][i] = data->pattern->rmobData[i];
-		data->pattern->dtos[0][i] = data->pattern->dto[i] & 2047;
-		data->pattern->dtos[1][i] = data->pattern->dto[i] & 2047;
 
 	}
 
@@ -232,26 +234,29 @@ void initializePattern(ThreadData* data, TBPattern* pattern)
 {
 	pattern->nLegal = 0;
 
-	pattern->rmobData = (int8_t*) aligned_alloc(1<<21, pattern->nIndex * sizeof(int8_t));
-	pattern->accrual = (uint8_t*) aligned_alloc(1 << 21, pattern->nIndex * sizeof(uint8_t));
-	pattern->dto = (uint16_t*) aligned_alloc(1 << 21, pattern->nIndex * sizeof(uint16_t));
-	pattern->xtraData = (char**) aligned_alloc(1 << 21, pattern->nIndex * sizeof(char*));
-
-	madvise(pattern->rmobData, pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
-	madvise(pattern->accrual, pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
-	madvise(pattern->dto, pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
-	madvise(pattern->xtraData, pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
+	pattern->rmobData = (int8_t*) large_page_alloc(pattern->nIndex * sizeof(int8_t));
+	pattern->accrual = (uint8_t*) large_page_alloc(pattern->nIndex * sizeof(uint8_t));
+	pattern->dto = (uint16_t*) large_page_alloc(pattern->nIndex * sizeof(uint16_t));
+	pattern->xtraData = (char**) large_page_alloc(pattern->nIndex * sizeof(char*));
 
 
 	pattern->stats = (TBStats*) calloc(1, sizeof(TBStats));
-	for(int i=0; i<2; i++)
-	{
-		pattern->dtos[i] = (uint16_t*) aligned_alloc(1 << 21, pattern->nIndex * sizeof(uint16_t));
-		pattern->rmobs[i] = (int8_t*) aligned_alloc(1 << 21, pattern->nIndex * sizeof(int8_t));
-		madvise(pattern->dtos[i], pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
-		madvise(pattern->rmobs[i], pattern->nIndex * sizeof(int8_t), MADV_HUGEPAGE);
-	}
 
+	pattern->dtoBeta = (uint16_t*) large_page_alloc(pattern->nIndex * sizeof(uint16_t));
+	pattern->rmobBeta = (int8_t*) large_page_alloc(pattern->nIndex * sizeof(int8_t));
+
+	for(int i=0; i<32; i++)
+	{
+		if(activeNumaNodes[i])
+		{
+			pattern->copies[i]->rmobData = pattern->rmobData;
+			pattern->copies[i]->accrual = pattern->accrual;
+			pattern->copies[i]->dto = pattern->dto;
+			pattern->copies[i]->xtraData = pattern->xtraData;
+			pattern->copies[i]->dtoBeta = pattern->dtoBeta;
+			pattern->copies[i]->rmobBeta = pattern->rmobBeta;
+		}
+	}
 
 
 
@@ -262,7 +267,7 @@ void initializePattern(ThreadData* data, TBPattern* pattern)
 	{
 		(data+i)->nIndices = indexPerThread + 1;
 		(data+i)->firstIndex = i * (indexPerThread + 1);
-		(data+i)->pattern = pattern;
+		(data+i)->pattern = pattern->copies[numaNodes[i]];
 		memset(&((data+i)->stats),0,sizeof(TBStats));
 	}
 
@@ -270,16 +275,18 @@ void initializePattern(ThreadData* data, TBPattern* pattern)
 	{
 		(data+i)->nIndices = indexPerThread;
 		(data+i)->firstIndex = residual * (indexPerThread + 1) + (i - residual) * indexPerThread;
-		(data+i)->pattern = pattern;
+		(data+i)->pattern = pattern->copies[numaNodes[i]];
 		memset(&((data+i)->stats),0,sizeof(TBStats));
 	}
 
-	for(int i=0; i<nThreads; i++)
+	for(int i=1; i<nThreads; i++)
 	{
 		pthread_create(threads+i, NULL, threadInitializePattern, (void*) (data+i));
 	}
 
-	for(int i=0; i<nThreads; i++)
+	threadInitializePattern(data);
+
+	for(int i=1; i<nThreads; i++)
 	{
 		pthread_join(threads[i], NULL);
 	}
@@ -287,14 +294,18 @@ void initializePattern(ThreadData* data, TBPattern* pattern)
 
 void freeXtraData(ThreadData* data)
 {
-	for(int i=0; i<nThreads;i++)
+	for(int i=1; i<nThreads;i++)
 		{
 			pthread_create((threads+i), NULL, threadFreeXtraData, (void*) (data+i));
 		}
-		for(int i=0; i<nThreads; i++)
+
+		threadFreeXtraData(data);
+
+		for(int i=1; i<nThreads; i++)
 		{
 			pthread_join(threads[i], NULL);
 		}
+
 }
 
 void* threadFreeXtraData(void* arg)
@@ -302,7 +313,7 @@ void* threadFreeXtraData(void* arg)
 	ThreadData* data = (ThreadData*) arg;
 
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
-		if((data->pattern->dtos[0][i] & 63488) || (data->pattern->dtos[1][i] & 63488))
+		if(data->pattern->dtoBeta[i] & 63488)
 			free(data->pattern->xtraData[i]);
 
 	return NULL;
@@ -390,7 +401,8 @@ void processFile(TBFile* file)
 			data[j] = (ThreadData*) calloc(nThreads, sizeof(ThreadData));
 			for(int k=0; k<nThreads; k++)
 			{
-				(data[j]+k)->core= cores[k];
+				(data[j]+k)->core = cores[k];
+				(data[j]+k)->numaNode = numaNodes[k];
 			}
 		}
 
@@ -398,6 +410,7 @@ void processFile(TBFile* file)
 		patterns[0] = TBPatterns[file->patternKeys[i]];
 
 		patterns[1] = TBPatterns[file->patternKeys[i]+32];
+
 
 
 
@@ -409,8 +422,6 @@ void processFile(TBFile* file)
 			initializePattern(data[j], patterns[j]);
 			freeDependencies(patterns[j]);
 		}
-
-
 
 		for(int j=0; j<2; j++)
 		{
@@ -430,6 +441,7 @@ void processFile(TBFile* file)
 
 		for(int j=0; j<step; j++)
 			updatePatternStatistics(data[j]);
+
 
 
 
@@ -474,11 +486,9 @@ void processFile(TBFile* file)
 			free(patterns[j]->rmobData);
 			free(patterns[j]->dto);
 			free(data[j]);
-			for(int k=0; k<2; k++)
-			{
-				free(patterns[j]->dtos[k]);
-				free(patterns[j]->rmobs[k]);
-			}
+			free(patterns[j]->dtoBeta);
+			free(patterns[j]->rmobBeta);
+
 		}
 
 
@@ -544,15 +554,15 @@ void* threadUpdateMatesStalemates(void* arg)
 			Move moves[256];
 			indexToBoard(i, &b, data->pattern, 1);
 
-			int nMoves = generate_non_resets(&b, moves);
+			int nMoves = generate_non_resets(&b, moves, data->pattern->movegenData);
 			int unknowOutcomes = 0;
 
 			for(int j=0; j < nMoves; j++)
 			{
-				if(makeMove(&b, &(moves[j])))
+				if(makeMove(&b, &(moves[j]), data->pattern->movegenData))
 				{
 
-					uint64_t index = data->pattern->pawnful ? boardToIndexPawnful(&b, data->otherSide, boardToIndex) : boardToIndexPawnless(&b, data->otherSide, boardToIndex);
+					uint64_t index = data->pattern->pawnful ? boardToIndexPawnful(&b, data->otherSide->copies[data->numaNode], boardToIndex) : boardToIndexPawnless(&b, data->otherSide->copies[data->numaNode], boardToIndex);
 
 					if(data->otherSide->accrual[index] & 1)
 					{
@@ -598,94 +608,6 @@ void* threadUpdateMatesStalemates(void* arg)
 	return NULL;
 }
 
-/*
-void* threadUpdateRmob(void* arg)
-{
-
-	ThreadData* data = (ThreadData*) arg;
-
-	pthread_t me = pthread_self();
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(data->core, &cpuset);
-	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
-
-	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
-	{
-		if((!(data->pattern->dto[i] & 2048)) || (!(data->pattern->dto[i] & 4096))) //Position unset, which implies legal
-		{
-			Board b;
-			Move moves[256];
-			indexToBoard(i, &b, data->pattern, 1);
-
-			int nMoves = generate_non_resets(&b, moves);
-			int unknowOutcomes[2]= {0, 0};
-
-			for(int j=0; j < nMoves; j++)
-			{
-				if(makeMove(&b, &(moves[j])))
-				{
-
-					uint64_t index = data->pattern->pawnful ? boardToIndexPawnful(&b, data->otherSide, boardToIndex) : boardToIndexPawnless(&b, data->otherSide, boardToIndex);
-
-					for(int k=0; k<2; k++)
-					{
-
-						if(data->otherSide->dto[index] & (2048 << k))
-						{
-
-							int8_t candidateRmob = - data->otherSide->rmobs[1-k][index];
-
-							uint16_t candidateDto = (candidateRmob > 0) ? ((data->otherSide->dtos[1-k][index]&2047) + 1) : (data->otherSide->dtos[1-k][index] & 2047);
-
-							if(greaterOrEqual(candidateRmob, candidateDto, data->pattern->rmobs[k][i], data->pattern->dtos[k][i] & 2047))
-							{
-								data->pattern->rmobs[k][i] = candidateRmob;
-								data->pattern->dtos[k][i] = candidateDto;
-							}
-						}
-						else
-						{
-							unknowOutcomes = 1;
-						}
-
-					}
-					undoMove(&b, &(moves[j]));
-				}
-			}
-
-			for(int k=0; k<2; k++)
-			{
-				if((!unknowOutcomes[k]) || greaterOrEqual(data->pattern->rmobs[k][i], data->pattern->dto[k][i]&2047, data->rmobThreshold, data->dtoThreshold))
-				{
-					data->pattern->dto[i] |= (2048 << k);
-					data->updated += 1;
-					if(k==1 && (data->rmobThreshold == (data->pattern->accrual >> 1))) //position is set at its native accrual
-					{
-						data->pattern->rmobData[i] = data->pattern->rmobs[1][i];
-						data->pattern->dto[i] = (data->patterns->dtos[1][i] & 2047) | 4096;
-						data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
-						data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]&2047]+=1;
-						if(data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] < (data->pattern->dto[i]&2047))
-						{
-							data->stats.longestPerScore[encodeFromRmob(data->pattern->rmobData[i])] = data->pattern->dto[i] & 2047;
-							boardToFen(&b, 1, data->stats.longestFenPerScore[encodeFromRmob(data->pattern->rmobData[i])]);
-						}
-					}
-
-				}
-				else if(data->pattern->rmobData[i] >= data->rmobThreshold) //position has higher alpha so we need to keep iterating
-					data->updated += 1;
-			}
-
-		}
-	}
-
-	return NULL;
-}
-*/
-
 void* threadSet(void* arg)
 {
 	ThreadData* data = (ThreadData*) arg;
@@ -718,33 +640,6 @@ void* threadSet(void* arg)
 	return NULL;
 }
 
-void* threadSetRmob(void* arg)
-{
-	ThreadData* data = (ThreadData*) arg;
-
-	pthread_t me = pthread_self();
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(data->core, &cpuset);
-	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
-
-	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
-	{
-		if(!(data->pattern->accrual[i] & 1)) // position is unset
-		{
-			data->pattern->accrual[i] += 1;
-			data->unset -=1;
-			data->updated += 1;
-			data->pattern->rmobData[i] = data->rmobThreshold;
-			data->pattern->dto[i] = data->dtoThreshold;
-			data->stats.positionsPerScore[encodeFromRmob(data->pattern->rmobData[i])]+=1;
-			data->stats.positionsPerFullScore[encodeFromRmob(data->pattern->rmobData[i])][data->pattern->dto[i]]+=1;
-		}
-	}
-
-	return NULL;
-}
 
 void processPattern(ThreadData* data[2])
 {
@@ -779,11 +674,14 @@ void processPattern(ThreadData* data[2])
 						(data[j]+i)->dtoThreshold = dtoThreshold;
 				}
 
-				for(int i=0; i<nThreads; i++)
+				for(int i=1; i<nThreads; i++)
 				{
 					pthread_create((threads+i), NULL, threadUpdateMatesStalemates, (void*) (data[j]+i));
 				}
-				for(int i=0; i<nThreads; i++)
+
+				threadUpdateMatesStalemates(data[j]);
+
+				for(int i=1; i<nThreads; i++)
 				{
 					pthread_join(threads[i], NULL);
 				}
@@ -804,125 +702,18 @@ void processPattern(ThreadData* data[2])
 		{
 			(data[j]+i)->rmobThreshold = 0;
 			(data[j]+i)->dtoThreshold = 0;
+		}
+		for(int i=1; i<nThreads; i++)
+		{
 			pthread_create((threads+i), NULL, threadSet, (void*) (data[j]+i));
 		}
-		for(int i=0; i<nThreads; i++)
+		threadSet(data[j]);
+
+		for(int i=1; i<nThreads; i++)
 		{
 			pthread_join(threads[i], NULL);
 		}
 	}
-
-
-
-	//Positions still unset are potentially path-dependent
-	//We need to answer the question: what is the rmob score of position X reached with accrual Y (where Y is at worst is current G-value)
-
-	/*
-
-	uint64_t unset = 0;
-
-	for(int j=0; j<2; j++)
-		for(int i=0; i<nThreads; i++)
-		{
-			unset = (data[j]+i)->unset;
-		}
-
-	for(int8_t accrual = 125; (unset > 0) && (accrual > 0); accrual--) //We set all the G.. in decreasing order, assuming it is the position's accrual
-	{
-
-		for(int j=0; j<2; j++)
-		{
-			for(int i=0; i<nThreads; i++)
-			{
-				(data[j]+i)->accrual = accrual;
-			}
-		}
-
-		if(accrual<=124)
-		{
-			int nUpdated=1;
-			uint16_t dtoThreshold = 1;
-
-			//We first find those positions that are +/- G(accrual-1) as this is unconditional. This is like a mate/stalemate search.
-
-			for(int i=0; i<nThreads; i++)
-			{
-				for(int j=0; j<2; j++)
-					(data[j]+i)->rmobThreshold = rMobThreshold;
-			}
-
-			while(nUpdated)
-			{
-				nUpdated=0;
-				for(int j=0; j<2; j++)
-				{
-					for(int i=0; i<nThreads; i++)
-					{
-							(data[j]+i)->updated = 0;
-							(data[j]+i)->dtoThreshold = dtoThreshold;
-					}
-
-					for(int i=0; i<nThreads; i++)
-					{
-						pthread_create((threads+i), NULL, threadUpdateMatesStalemates, (void*) (data[j]+i));
-					}
-					for(int i=0; i<nThreads; i++)
-					{
-						pthread_join(threads[i], NULL);
-					}
-
-					for(int i=0; i<nThreads;i++)
-						 nUpdated+=(data[j]+i)->updated;
-				}
-				dtoThreshold++;
-			}
-
-
-		}
-
-		//Now we know for anything left at accrual Gaccrual, Gaccrual in 0 is a beta; at accrual -Gaccrual, -Gaccrual in 0 is an alpha
-
-
-		int nUpdated = 1;
-
-		uint16_t dtoThreshold=1;
-
-		for(int i=0; i<nThreads; i++)
-		{
-			for(int j=0; j<2; j++)
-				(data[j]+i)->rmobThreshold = rmobThreshold;
-		}
-
-		while(nUpdated)
-		{
-		for(int j=0; j<2; j++)
-			{
-				for(int i=0; i<nThreads; i++)
-				{
-					(data[j]+i)->updated = 0;
-					pthread_create((threads+i), NULL, threadUpdateRmob, (void*) (data[j]+i));
-				}
-				for(int i=0; i<nThreads; i++)
-				{
-					pthread_join(threads[i], NULL);
-				}
-			}
-		}
-
-
-		for(int j=0; j<2; j++)
-			for(int i=0; i<nThreads; i++)
-			{
-				unset = (data[j]+i)->unset;
-			}
-
-
-
-
-	}
-
-	*/
-
 
 }
 

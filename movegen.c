@@ -19,59 +19,59 @@
 
 #include "movegen.h"
 
-int generate2(Board* b, Move* move)
+int generate2(Board* b, Move* move, MovegenData* data)
 {
 	int count=0;
 	Move* m=move;
 
-	int incremental = generate_captures(b, m);
+	int incremental = generate_captures(b, m, data);
 	count+=incremental;
 	m+=incremental;
 
-	incremental = generate_en_passant(b, m);
+	incremental = generate_en_passant(b, m, data);
 	count+=incremental;
 	m+=incremental;
 
-	incremental = generate_promotions(b, m);
+	incremental = generate_promotions(b, m, data);
 	count+=incremental;
 	m+=incremental;
 
-	incremental = generate_castling(b, m);
+	incremental = generate_castling(b, m, data);
 	count+=incremental;
 	m+=incremental;
 
-	incremental = generate_pawn_moves(b, m);
+	incremental = generate_pawn_moves(b, m, data);
 	count+=incremental;
 	m+=incremental;
 
-	incremental = generate_non_resets(b, m);
+	incremental = generate_non_resets(b, m, data);
 	count+=incremental;
 	m+=incremental;
 
 	return count;
 }
 
-int generate_resets(Board* b, Move* move)
+int generate_resets(Board* b, Move* move, MovegenData* data)
 {
 	int count=0;
 	Move* m=move;
 
-	int incremental = generate_captures(b, m);
+	int incremental = generate_captures(b, m, data);
 	count+=incremental;
 	m+=incremental;
 
-	incremental = generate_promotions(b, m);
+	incremental = generate_promotions(b, m, data);
 	count+=incremental;
 	m+=incremental;
 
-	incremental = generate_pawn_moves(b, m);
+	incremental = generate_pawn_moves(b, m, data);
 	count+=incremental;
 	m+=incremental;
 
 	return count;
 }
 
-int generate_promotions(Board* b, Move* move)
+int generate_promotions(Board* b, Move* move, MovegenData* data)
 {
 	int count=0;
 	Move* m=move;
@@ -86,7 +86,7 @@ int generate_promotions(Board* b, Move* move)
 		break;
 	case 1:
 		int checker = squareBBToSquare(b->checkers);
-		validTargets &= b->checkers | betweenBB[checker][kingSquare];
+		validTargets &= b->checkers | data->betweenBB[checker][kingSquare];
 		break;
 	default:
 		return 0;
@@ -103,8 +103,8 @@ int generate_promotions(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 
 		uint64_t from = squareToSquareBB(square);
 
@@ -126,7 +126,7 @@ int generate_promotions(Board* b, Move* move)
 			m->castles = 0;
 			m->captures = 0;
 			m->safe = 1;
-			m->checkers = checkersAfterMove(b,m);
+			m->checkers = checkersAfterMove(b,m,data);
 			count++;
 			m++;
 			}
@@ -136,7 +136,7 @@ int generate_promotions(Board* b, Move* move)
 		return count;
 }
 
-int generate_en_passant(Board* b, Move* move)
+int generate_en_passant(Board* b, Move* move, MovegenData* data)
 {
 	int count=0;
 	Move* m=move;
@@ -159,14 +159,14 @@ int generate_en_passant(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 
 		uint64_t from = squareToSquareBB(square);
 
 		//En-passant capture
 
-		if((pawnAttacks[square][b->us] & b->epSquare & goodDestinations) && (!b->checkers || ((b->us ? b->epSquare << 8 : b->epSquare >> 8) & b->checkers))) //Special case where en-passant can remove a check
+		if((data->pawnAttacks[square][b->us] & b->epSquare & goodDestinations) && (!b->checkers || ((b->us ? b->epSquare << 8 : b->epSquare >> 8) & b->checkers))) //Special case where en-passant can remove a check
 		{
 			m->from = from;
 			m->to = b->epSquare;
@@ -185,7 +185,7 @@ int generate_en_passant(Board* b, Move* move)
 	return count;
 }
 
-int generate_pawn_moves(Board* b, Move* move)
+int generate_pawn_moves(Board* b, Move* move, MovegenData* data)
 {
 	int count=0;
 	Move* m=move;
@@ -201,7 +201,7 @@ int generate_pawn_moves(Board* b, Move* move)
 		break;
 	case 1:
 		int checker = squareBBToSquare(b->checkers);
-		validTargets &= b->checkers | betweenBB[checker][kingSquare];
+		validTargets &= b->checkers | data->betweenBB[checker][kingSquare];
 		break;
 	default:
 		return 0;
@@ -220,8 +220,8 @@ int generate_pawn_moves(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 
 		uint64_t from = squareToSquareBB(square);
 
@@ -244,7 +244,7 @@ int generate_pawn_moves(Board* b, Move* move)
 				m->castles = 0;
 				m->captures = 0;
 				m->safe = 1;
-				m->checkers = checkersAfterMove(b,m);
+				m->checkers = checkersAfterMove(b,m,data);
 				count++;
 				m++;
 			}
@@ -266,7 +266,7 @@ int generate_pawn_moves(Board* b, Move* move)
 				m->castles = 0;
 				m->captures = 0;
 				m->safe = 1;
-				m->checkers = checkersAfterMove(b,m);
+				m->checkers = checkersAfterMove(b,m,data);
 				count++;
 				m++;
 			}
@@ -277,7 +277,7 @@ int generate_pawn_moves(Board* b, Move* move)
 
 }
 
-int generate_non_resets(Board* b, Move* move)
+int generate_non_resets(Board* b, Move* move, MovegenData* data)
 {
 	int count=0;
 	Move* m=move;
@@ -295,15 +295,15 @@ int generate_non_resets(Board* b, Move* move)
 		break;
 	case 1:
 		int checker = squareBBToSquare(b->checkers);
-		validTargets &= b->checkers | betweenBB[checker][kingSquare];
-		validKingTargets &= b->checkers | ~betweenBB[checker][kingSquare];
+		validTargets &= b->checkers | data->betweenBB[checker][kingSquare];
+		validKingTargets &= b->checkers | ~data->betweenBB[checker][kingSquare];
 		break;
 	default:
 		goto multicheck;
 	}
 
-	uint64_t bishopAttacksFromTheirKing = bishopAttacks[theirKingSquare][pext(occupancy,bishopMasks[theirKingSquare])];
-	uint64_t rookAttacksFromTheirKing = rookAttacks[theirKingSquare][pext(occupancy,rookMasks[theirKingSquare])];
+	uint64_t bishopAttacksFromTheirKing = data->bishopAttacks[theirKingSquare][pext(occupancy,data->bishopMasks[theirKingSquare])];
+	uint64_t rookAttacksFromTheirKing = data->rookAttacks[theirKingSquare][pext(occupancy,data->rookMasks[theirKingSquare])];
 
 	//Queen moves
 
@@ -312,11 +312,11 @@ int generate_non_resets(Board* b, Move* move)
 	while(pieces)
 	{
 		int square = pop_lsb(&pieces);
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 		uint64_t from = squareToSquareBB(square);
 
-		uint64_t attacks = goodDestinations & (bishopAttacks[square][pext(occupancy,bishopMasks[square])] | rookAttacks[square][pext(occupancy,rookMasks[square])]) & validTargets;
+		uint64_t attacks = goodDestinations & (data->bishopAttacks[square][pext(occupancy,data->bishopMasks[square])] | data->rookAttacks[square][pext(occupancy,data->rookMasks[square])]) & validTargets;
 		while(attacks)
 		{
 			m->from = from;
@@ -347,11 +347,11 @@ int generate_non_resets(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 		uint64_t from = squareToSquareBB(square);
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 
-		uint64_t discoveryCheck = bishopAttacks[theirKingSquare][pext(occupancy & ~from,bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]);
-		uint64_t attacks = goodDestinations & rookAttacks[square][pext(occupancy,rookMasks[square])] & validTargets;
+		uint64_t discoveryCheck = data->bishopAttacks[theirKingSquare][pext(occupancy & ~from,data->bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]);
+		uint64_t attacks = goodDestinations & data->rookAttacks[square][pext(occupancy,data->rookMasks[square])] & validTargets;
 		while(attacks)
 		{
 			m->from = from;
@@ -380,10 +380,10 @@ int generate_non_resets(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 		uint64_t from = squareToSquareBB(square);
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
-		uint64_t discoveryCheck = rookAttacks[theirKingSquare][pext(occupancy & ~from,rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us]);
-		uint64_t attacks = goodDestinations & bishopAttacks[square][pext(occupancy,bishopMasks[square])] & validTargets;
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
+		uint64_t discoveryCheck = data->rookAttacks[theirKingSquare][pext(occupancy & ~from,data->rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us]);
+		uint64_t attacks = goodDestinations & data->bishopAttacks[square][pext(occupancy,data->bishopMasks[square])] & validTargets;
 		while(attacks)
 		{
 			m->from = from;
@@ -406,7 +406,7 @@ int generate_non_resets(Board* b, Move* move)
 
 	// Knight moves
 
-	checkingSquares = knightAttacks[theirKingSquare];
+	checkingSquares = data->knightAttacks[theirKingSquare];
 
 	pieces=b->pieces[2][b->us];
 
@@ -414,9 +414,9 @@ int generate_non_resets(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 		uint64_t from = squareToSquareBB(square);
-		uint64_t pinner = pinners(b, square, b->us);
-		uint64_t attacks = pinner ? 0 : knightAttacks[square] & validTargets;
-		uint64_t discoveryCheck = (rookAttacks[theirKingSquare][pext(occupancy & ~from,rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us])) | (bishopAttacks[theirKingSquare][pext(occupancy & ~from,bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]));
+		uint64_t pinner = pinners(b, square, b->us, data);
+		uint64_t attacks = pinner ? 0 : data->knightAttacks[square] & validTargets;
+		uint64_t discoveryCheck = (data->rookAttacks[theirKingSquare][pext(occupancy & ~from,data->rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us])) | (data->bishopAttacks[theirKingSquare][pext(occupancy & ~from,data->bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]));
 		while(attacks)
 		{
 			m->from = from;
@@ -438,7 +438,7 @@ int generate_non_resets(Board* b, Move* move)
 multicheck:
 
 	uint64_t from = squareToSquareBB(kingSquare);
-	uint64_t attacks = kingAttacks[kingSquare] & ~ b->allPieces[b->us] & ~ kingAttacks[theirKingSquare] & validKingTargets;
+	uint64_t attacks = data->kingAttacks[kingSquare] & ~ b->allPieces[b->us] & ~ data->kingAttacks[theirKingSquare] & validKingTargets;
 
 	while(attacks)
 	{
@@ -451,7 +451,7 @@ multicheck:
 		m->castles = 0;
 		m->captures = 0;
 		m->safe = 0;
-		m->checkers = checkersAfterMove(b,m);
+		m->checkers = checkersAfterMove(b,m,data);
 		count++;
 		m++;
 	}
@@ -463,7 +463,7 @@ multicheck:
 
 
 
-int generate_captures(Board* b, Move* move)
+int generate_captures(Board* b, Move* move, MovegenData* data)
 {
 	int count=0;
 	Move* m=move;
@@ -481,15 +481,15 @@ int generate_captures(Board* b, Move* move)
 		break;
 	case 1:
 		int checker = squareBBToSquare(b->checkers);
-		validTargets &= b->checkers | betweenBB[checker][kingSquare];
-		validKingTargets &= b->checkers | ~betweenBB[checker][kingSquare];
+		validTargets &= b->checkers | data->betweenBB[checker][kingSquare];
+		validKingTargets &= b->checkers | ~data->betweenBB[checker][kingSquare];
 		break;
 	default:
 		goto multicheck;
 	}
 
-	uint64_t bishopAttacksFromTheirKing = bishopAttacks[theirKingSquare][pext(occupancy,bishopMasks[theirKingSquare])];
-	uint64_t rookAttacksFromTheirKing = rookAttacks[theirKingSquare][pext(occupancy,rookMasks[theirKingSquare])];
+	uint64_t bishopAttacksFromTheirKing = data->bishopAttacks[theirKingSquare][pext(occupancy,data->bishopMasks[theirKingSquare])];
+	uint64_t rookAttacksFromTheirKing = data->rookAttacks[theirKingSquare][pext(occupancy,data->rookMasks[theirKingSquare])];
 
 	//Queen moves
 
@@ -498,11 +498,11 @@ int generate_captures(Board* b, Move* move)
 	while(pieces)
 	{
 		int square = pop_lsb(&pieces);
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 		uint64_t from = squareToSquareBB(square);
 
-		uint64_t attacks = b->allPieces[1-b->us] & goodDestinations & (bishopAttacks[square][pext(occupancy,bishopMasks[square])] | rookAttacks[square][pext(occupancy,rookMasks[square])]) & validTargets;
+		uint64_t attacks = b->allPieces[1-b->us] & goodDestinations & (data->bishopAttacks[square][pext(occupancy,data->bishopMasks[square])] | data->rookAttacks[square][pext(occupancy,data->rookMasks[square])]) & validTargets;
 		while(attacks)
 		{
 			m->from = from;
@@ -538,11 +538,11 @@ int generate_captures(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 		uint64_t from = squareToSquareBB(square);
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 
-		uint64_t discoveryCheck = bishopAttacks[theirKingSquare][pext(occupancy & ~from,bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]);
-		uint64_t attacks = goodDestinations & rookAttacks[square][pext(occupancy,rookMasks[square])] & validTargets;
+		uint64_t discoveryCheck = data->bishopAttacks[theirKingSquare][pext(occupancy & ~from,data->bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]);
+		uint64_t attacks = goodDestinations & data->rookAttacks[square][pext(occupancy,data->rookMasks[square])] & validTargets;
 		while(attacks)
 		{
 			m->from = from;
@@ -576,10 +576,10 @@ int generate_captures(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 		uint64_t from = squareToSquareBB(square);
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
-		uint64_t discoveryCheck = rookAttacks[theirKingSquare][pext(occupancy & ~from,rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us]);
-		uint64_t attacks = goodDestinations & bishopAttacks[square][pext(occupancy,bishopMasks[square])] & validTargets;
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
+		uint64_t discoveryCheck = data->rookAttacks[theirKingSquare][pext(occupancy & ~from,data->rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us]);
+		uint64_t attacks = goodDestinations & data->bishopAttacks[square][pext(occupancy,data->bishopMasks[square])] & validTargets;
 		while(attacks)
 		{
 			m->from = from;
@@ -607,7 +607,7 @@ int generate_captures(Board* b, Move* move)
 
 	// Knight moves
 
-	checkingSquares = knightAttacks[theirKingSquare];
+	checkingSquares = data->knightAttacks[theirKingSquare];
 
 	pieces=b->pieces[2][b->us];
 
@@ -615,9 +615,9 @@ int generate_captures(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 		uint64_t from = squareToSquareBB(square);
-		uint64_t pinner = pinners(b, square, b->us);
-		uint64_t attacks = pinner ? 0 : knightAttacks[square] & validTargets;
-		uint64_t discoveryCheck = (rookAttacks[theirKingSquare][pext(occupancy & ~from,rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us])) | (bishopAttacks[theirKingSquare][pext(occupancy & ~from,bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]));
+		uint64_t pinner = pinners(b, square, b->us, data);
+		uint64_t attacks = pinner ? 0 : data->knightAttacks[square] & validTargets;
+		uint64_t discoveryCheck = (data->rookAttacks[theirKingSquare][pext(occupancy & ~from,data->rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us])) | (data->bishopAttacks[theirKingSquare][pext(occupancy & ~from,data->bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]));
 		while(attacks)
 		{
 			m->from = from;
@@ -653,14 +653,14 @@ int generate_captures(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 
 		uint64_t from = squareToSquareBB(square);
 
 		//Captures
 
-		uint64_t attacks = goodDestinations & pawnAttacks[square][b->us] & validTargets;
+		uint64_t attacks = goodDestinations & data->pawnAttacks[square][b->us] & validTargets;
 		while(attacks)
 		{
 			uint64_t to = squareToSquareBB(pop_lsb(&attacks));
@@ -683,7 +683,7 @@ int generate_captures(Board* b, Move* move)
 			m->captures = 1;
 			m->safe = 1;
 
-			m->checkers = checkersAfterMove(b,m);
+			m->checkers = checkersAfterMove(b,m,data);
 			count++;
 			m++;
 			}
@@ -703,8 +703,8 @@ int generate_captures(Board* b, Move* move)
 	{
 		int square = pop_lsb(&pieces);
 
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 
 		uint64_t from = squareToSquareBB(square);
 
@@ -714,7 +714,7 @@ int generate_captures(Board* b, Move* move)
 
 		goodDestinations &= validTargets;
 
-		uint64_t attacks = pawnAttacks[square][b->us] & goodDestinations;
+		uint64_t attacks = data->pawnAttacks[square][b->us] & goodDestinations;
 		while(attacks)
 		{
 			m->from = from;
@@ -731,7 +731,7 @@ int generate_captures(Board* b, Move* move)
 					m->capturedPiece = i;
 					break;
 				}
-			m->checkers = checkersAfterMove(b,m);
+			m->checkers = checkersAfterMove(b,m,data);
 			count++;
 			m++;
 		}
@@ -744,7 +744,7 @@ multicheck:
 	//Normal king moves
 
 	uint64_t from = squareToSquareBB(kingSquare);
-	uint64_t attacks = kingAttacks[kingSquare] & ~ b->allPieces[b->us] & ~ kingAttacks[theirKingSquare] & validKingTargets;
+	uint64_t attacks = data->kingAttacks[kingSquare] & ~ b->allPieces[b->us] & ~ data->kingAttacks[theirKingSquare] & validKingTargets;
 
 	while(attacks)
 	{
@@ -762,7 +762,7 @@ multicheck:
 				m->capturedPiece = i;
 				break;
 			}
-		m->checkers = checkersAfterMove(b,m);
+		m->checkers = checkersAfterMove(b,m,data);
 		count++;
 		m++;
 	}
@@ -771,7 +771,7 @@ multicheck:
 
 }
 
-int generate_castling(Board* b, Move* move)
+int generate_castling(Board* b, Move* move, MovegenData* data)
 {
 	int count=0;
 	Move* m=move;
@@ -819,7 +819,7 @@ int generate_castling(Board* b, Move* move)
 			}
 
 			uint64_t to = squareToSquareBB(square);
-			if(!((betweenBB[leftMost][rightMost] ^ b->pieces[0][b->us] ^ to) & occupancy))
+			if(!((data->betweenBB[leftMost][rightMost] ^ b->pieces[0][b->us] ^ to) & occupancy))
 			{
 				m->from = b->pieces[0][b->us];
 				m->to = to;
@@ -833,7 +833,7 @@ int generate_castling(Board* b, Move* move)
 		return count;
 }
 
-int generate(Board* b, Move* move)
+int generate(Board* b, Move* move, MovegenData* data)
 {
 
 	int count=0;
@@ -852,8 +852,8 @@ int generate(Board* b, Move* move)
 		break;
 	case 1:
 		int checker = squareBBToSquare(b->checkers);
-		validTargets &= b->checkers | betweenBB[checker][kingSquare];
-		validKingTargets &= b->checkers | ~betweenBB[checker][kingSquare];
+		validTargets &= b->checkers | data->betweenBB[checker][kingSquare];
+		validKingTargets &= b->checkers | ~data->betweenBB[checker][kingSquare];
 		goto evasions;
 	default:
 		goto multicheck;
@@ -898,7 +898,7 @@ int generate(Board* b, Move* move)
 		}
 
 		uint64_t to = squareToSquareBB(square);
-		if(!((betweenBB[leftMost][rightMost] ^ b->pieces[0][b->us] ^ to) & occupancy))
+		if(!((data->betweenBB[leftMost][rightMost] ^ b->pieces[0][b->us] ^ to) & occupancy))
 		{
 			m->from = b->pieces[0][b->us];
 			m->to = to;
@@ -912,8 +912,8 @@ int generate(Board* b, Move* move)
 
 evasions:
 
-	uint64_t bishopAttacksFromTheirKing = bishopAttacks[theirKingSquare][pext(occupancy,bishopMasks[theirKingSquare])];
-	uint64_t rookAttacksFromTheirKing = rookAttacks[theirKingSquare][pext(occupancy,rookMasks[theirKingSquare])];
+	uint64_t bishopAttacksFromTheirKing = data->bishopAttacks[theirKingSquare][pext(occupancy,data->bishopMasks[theirKingSquare])];
+	uint64_t rookAttacksFromTheirKing = data->rookAttacks[theirKingSquare][pext(occupancy,data->rookMasks[theirKingSquare])];
 
 	//Queen moves
 
@@ -922,11 +922,11 @@ evasions:
 	while(pieces)
 	{
 		int square = pop_lsb(&pieces);
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 		uint64_t from = squareToSquareBB(square);
 
-		uint64_t attacks = goodDestinations & (bishopAttacks[square][pext(occupancy,bishopMasks[square])] | rookAttacks[square][pext(occupancy,rookMasks[square])]) & validTargets;
+		uint64_t attacks = goodDestinations & (data->bishopAttacks[square][pext(occupancy,data->bishopMasks[square])] | data->rookAttacks[square][pext(occupancy,data->rookMasks[square])]) & validTargets;
 		while(attacks)
 		{
 			m->from = from;
@@ -965,11 +965,11 @@ evasions:
 	{
 		int square = pop_lsb(&pieces);
 		uint64_t from = squareToSquareBB(square);
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 
-		uint64_t discoveryCheck = bishopAttacks[theirKingSquare][pext(occupancy & ~from,bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]);
-		uint64_t attacks = goodDestinations & rookAttacks[square][pext(occupancy,rookMasks[square])] & validTargets;
+		uint64_t discoveryCheck = data->bishopAttacks[theirKingSquare][pext(occupancy & ~from,data->bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]);
+		uint64_t attacks = goodDestinations & data->rookAttacks[square][pext(occupancy,data->rookMasks[square])] & validTargets;
 		while(attacks)
 		{
 			m->from = from;
@@ -1006,10 +1006,10 @@ evasions:
 	{
 		int square = pop_lsb(&pieces);
 		uint64_t from = squareToSquareBB(square);
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
-		uint64_t discoveryCheck = rookAttacks[theirKingSquare][pext(occupancy & ~from,rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us]);
-		uint64_t attacks = goodDestinations & bishopAttacks[square][pext(occupancy,bishopMasks[square])] & validTargets;
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
+		uint64_t discoveryCheck = data->rookAttacks[theirKingSquare][pext(occupancy & ~from,data->rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us]);
+		uint64_t attacks = goodDestinations & data->bishopAttacks[square][pext(occupancy,data->bishopMasks[square])] & validTargets;
 		while(attacks)
 		{
 			m->from = from;
@@ -1040,7 +1040,7 @@ evasions:
 
 	// Knight moves
 
-	checkingSquares = knightAttacks[theirKingSquare];
+	checkingSquares = data->knightAttacks[theirKingSquare];
 
 	pieces=b->pieces[2][b->us];
 
@@ -1048,9 +1048,9 @@ evasions:
 	{
 		int square = pop_lsb(&pieces);
 		uint64_t from = squareToSquareBB(square);
-		uint64_t pinner = pinners(b, square, b->us);
-		uint64_t attacks = pinner ? 0 : knightAttacks[square] & validTargets;
-		uint64_t discoveryCheck = (rookAttacks[theirKingSquare][pext(occupancy & ~from,rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us])) | (bishopAttacks[theirKingSquare][pext(occupancy & ~from,bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]));
+		uint64_t pinner = pinners(b, square, b->us, data);
+		uint64_t attacks = pinner ? 0 : data->knightAttacks[square] & validTargets;
+		uint64_t discoveryCheck = (data->rookAttacks[theirKingSquare][pext(occupancy & ~from,data->rookMasks[theirKingSquare])] & (b->pieces[4][b->us] | b->pieces[5][b->us])) | (data->bishopAttacks[theirKingSquare][pext(occupancy & ~from,data->bishopMasks[theirKingSquare])] & (b->pieces[3][b->us] | b->pieces[5][b->us]));
 		while(attacks)
 		{
 			m->from = from;
@@ -1089,14 +1089,14 @@ evasions:
 	{
 		int square = pop_lsb(&pieces);
 
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 
 		uint64_t from = squareToSquareBB(square);
 
 		//Captures
 
-		uint64_t attacks = goodDestinations & pawnAttacks[square][b->us] & b->allPieces[1-b->us]  & validTargets;
+		uint64_t attacks = goodDestinations & data->pawnAttacks[square][b->us] & b->allPieces[1-b->us]  & validTargets;
 		while(attacks)
 		{
 			uint64_t to = squareToSquareBB(pop_lsb(&attacks));
@@ -1119,7 +1119,7 @@ evasions:
 			m->captures = 1;
 			m->safe = 1;
 
-			m->checkers = checkersAfterMove(b,m);
+			m->checkers = checkersAfterMove(b,m,data);
 			count++;
 			m++;
 			}
@@ -1145,7 +1145,7 @@ evasions:
 			m->castles = 0;
 			m->captures = 0;
 			m->safe = 1;
-			m->checkers = checkersAfterMove(b,m);
+			m->checkers = checkersAfterMove(b,m,data);
 			count++;
 			m++;
 			}
@@ -1166,14 +1166,14 @@ evasions:
 	{
 		int square = pop_lsb(&pieces);
 
-		int pinner = squareBBToSquare(pinners(b, square, b->us));
-		uint64_t goodDestinations = betweenBB[kingSquare][pinner];
+		int pinner = squareBBToSquare(pinners(b, square, b->us, data));
+		uint64_t goodDestinations = data->betweenBB[kingSquare][pinner];
 
 		uint64_t from = squareToSquareBB(square);
 
 		//En-passant capture
 
-		if((pawnAttacks[square][b->us] & b->epSquare & goodDestinations) && (!b->checkers || ((b->us ? b->epSquare << 8 : b->epSquare >> 8) & b->checkers))) //Special case where en-passant can remove a check
+		if((data->pawnAttacks[square][b->us] & b->epSquare & goodDestinations) && (!b->checkers || ((b->us ? b->epSquare << 8 : b->epSquare >> 8) & b->checkers))) //Special case where en-passant can remove a check
 		{
 			m->from = from;
 			m->to = b->epSquare;
@@ -1192,7 +1192,7 @@ evasions:
 
 		goodDestinations &= validTargets;
 
-		uint64_t attacks = pawnAttacks[square][b->us] & b->allPieces[1-b->us] & goodDestinations;
+		uint64_t attacks = data->pawnAttacks[square][b->us] & b->allPieces[1-b->us] & goodDestinations;
 		while(attacks)
 		{
 			m->from = from;
@@ -1209,7 +1209,7 @@ evasions:
 					m->capturedPiece = i;
 					break;
 				}
-			m->checkers = checkersAfterMove(b,m);
+			m->checkers = checkersAfterMove(b,m,data);
 			count++;
 			m++;
 		}
@@ -1231,7 +1231,7 @@ evasions:
 				m->castles = 0;
 				m->captures = 0;
 				m->safe = 1;
-				m->checkers = checkersAfterMove(b,m);
+				m->checkers = checkersAfterMove(b,m,data);
 				count++;
 				m++;
 			}
@@ -1252,7 +1252,7 @@ evasions:
 				m->castles = 0;
 				m->captures = 0;
 				m->safe = 1;
-				m->checkers = checkersAfterMove(b,m);
+				m->checkers = checkersAfterMove(b,m,data);
 				count++;
 				m++;
 			}
@@ -1266,7 +1266,7 @@ multicheck:
 	//Normal king moves
 
 	uint64_t from = squareToSquareBB(kingSquare);
-	uint64_t attacks = kingAttacks[kingSquare] & ~ b->allPieces[b->us] & ~ kingAttacks[theirKingSquare] & validKingTargets;
+	uint64_t attacks = data->kingAttacks[kingSquare] & ~ b->allPieces[b->us] & ~ data->kingAttacks[theirKingSquare] & validKingTargets;
 
 	while(attacks)
 	{
@@ -1287,7 +1287,7 @@ multicheck:
 					break;
 				}
 		}
-		m->checkers = checkersAfterMove(b,m);
+		m->checkers = checkersAfterMove(b,m,data);
 		count++;
 		m++;
 	}
@@ -1315,7 +1315,7 @@ int printMoves(Board* b, Move *m, int count, char* s)
 			strcat(s," ");
 			n++;
 		}
-		else if(makeMove(b, ptr))
+		else if(makeMove(b, ptr, movegenData[thisNode]))
 		{
 			moveToUci(ptr, 0, s);
 			strcat(s," ");
@@ -1339,7 +1339,7 @@ uint64_t perftPrint(Board* b, int n, char* str)
 	int start=strlen(str);
 	str[start]=' ';
 
-	int count = generate(b, m);
+	int count = generate(b, m, movegenData[thisNode]);
 
 	if(n==1)
 	{
@@ -1355,7 +1355,7 @@ uint64_t perftPrint(Board* b, int n, char* str)
 			}
 			else
 			{
-				if(makeMove(b, &m[i]))
+				if(makeMove(b, &m[i], movegenData[thisNode]))
 				{
 					moveToUci(&m[i], 0, empty);
 					printf("%s %s %d ", str, empty, m[i].checkersBefore==0);
@@ -1372,7 +1372,7 @@ uint64_t perftPrint(Board* b, int n, char* str)
 	{
 		for(int i=0; i<count; i++)
 		{
-			if(makeMove(b, &m[i]))
+			if(makeMove(b, &m[i], movegenData[thisNode]))
 			{
 					str[start+1]='\0';
 					moveToUci(&m[i], 0, str);
@@ -1395,7 +1395,7 @@ uint64_t perft(Board* b, int n)
 	uint64_t res=0;
 	Move m[256];
 
-	int count = generate(b, m);
+	int count = generate(b, m, movegenData[thisNode]);
 
 	if(n==1)
 	{
@@ -1405,7 +1405,7 @@ uint64_t perft(Board* b, int n)
 				res++;
 			else
 			{
-				if(makeMove(b, &m[i]))
+				if(makeMove(b, &m[i], movegenData[thisNode]))
 				{
 					res++;
 					undoMove(b, &m[i]);
@@ -1418,7 +1418,7 @@ uint64_t perft(Board* b, int n)
 	{
 		for(int i=0; i<count; i++)
 		{
-			if(makeMove(b, &m[i]))
+			if(makeMove(b, &m[i], movegenData[thisNode]))
 			{
 					res+=perft(b, n-1);
 					undoMove(b,&m[i]);
@@ -1438,7 +1438,7 @@ uint64_t perft2(Board* b, int n)
 	uint64_t res=0;
 	Move m[256];
 
-	int count = generate2(b, m);
+	int count = generate2(b, m, movegenData[thisNode]);
 
 	if(n==1)
 	{
@@ -1448,7 +1448,7 @@ uint64_t perft2(Board* b, int n)
 				res++;
 			else
 			{
-				if(makeMove(b, &m[i]))
+				if(makeMove(b, &m[i], movegenData[thisNode]))
 				{
 					res++;
 					undoMove(b, &m[i]);
@@ -1461,7 +1461,7 @@ uint64_t perft2(Board* b, int n)
 	{
 		for(int i=0; i<count; i++)
 		{
-			if(makeMove(b, &m[i]))
+			if(makeMove(b, &m[i], movegenData[thisNode]))
 			{
 					res+=perft2(b, n-1);
 					undoMove(b,&m[i]);
@@ -1479,12 +1479,12 @@ uint64_t perftRoot(Board* b, int n, char* str)
 	Move m[256];
 	char s[6];
 
-	int count = generate(b, m);
+	int count = generate(b, m, movegenData[thisNode]);
 	uint64_t total = 0;
 
 	for(int i=0; i<count; i++)
 	{
-		if(makeMove(b, &m[i]))
+		if(makeMove(b, &m[i], movegenData[thisNode]))
 		{
 			uint64_t res = perft(b, n-1);
 			moveToUci(&m[i], 1, s);
@@ -1504,12 +1504,12 @@ uint64_t perftRoot2(Board* b, int n, char* str)
 	Move m[256];
 	char s[6];
 
-	int count = generate2(b, m);
+	int count = generate2(b, m, movegenData[thisNode]);
 	uint64_t total = 0;
 
 	for(int i=0; i<count; i++)
 	{
-		if(makeMove(b, &m[i]))
+		if(makeMove(b, &m[i], movegenData[thisNode]))
 		{
 			uint64_t res = perft2(b, n-1);
 			moveToUci(&m[i], 1, s);

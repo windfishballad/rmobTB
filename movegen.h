@@ -12,24 +12,27 @@
 #include <stdlib.h>
 
 #include "types.h"
+#include "board.h"
 
-int generate(Board* b, Move* m);
 
-int generate_captures(Board* b, Move* m); //except en-passant
 
-int generate_pawn_moves(Board* b, Move* m); //non-promotions non-captures
+int generate(Board* b, Move* m, MovegenData* data);
 
-int generate_promotions(Board* b, Move* m); //non-captures
+int generate_captures(Board* b, Move* m, MovegenData* data); //except en-passant
 
-int generate_en_passant(Board* b, Move* m);
+int generate_pawn_moves(Board* b, Move* m, MovegenData* data); //non-promotions non-captures
 
-int generate_non_resets(Board* b, Move* m);
+int generate_promotions(Board* b, Move* m, MovegenData* data); //non-captures
 
-int generate_castling(Board* b, Move* m);
+int generate_en_passant(Board* b, Move* m, MovegenData* data);
 
-int generate_resets(Board* b, Move* m);
+int generate_non_resets(Board* b, Move* m, MovegenData* data);
 
-int generate2(Board* b, Move* m);
+int generate_castling(Board* b, Move* m, MovegenData* data);
+
+int generate_resets(Board* b, Move* m, MovegenData* data);
+
+int generate2(Board* b, Move* m, MovegenData* data);
 
 int printMoves(Board* b, Move* m, int count, char* s);
 

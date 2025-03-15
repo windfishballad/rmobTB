@@ -29,7 +29,7 @@ void uciloop()
 	char* ptr;
 	char response[8192];
 	strcpy(fen, startPosFen);
-	fenToPos(fen, &p);
+	fenToPos(fen, &p, movegenData[thisNode]);
 
 
 	char str[8192];
@@ -53,7 +53,7 @@ void uciloop()
 		{
 			ptr = strtok(str, " ");
 			ptr = strtok(NULL, "");
-			fenToPos(ptr, &p);
+			fenToPos(ptr, &p, movegenData[thisNode]);
 
 		}
 
@@ -165,7 +165,7 @@ void uciloop()
 		if(strStartsWith(str, "allmoves "))
 		{
 			Move moves[250];
-			int n = generate(&p.board, moves);
+			int n = generate(&p.board, moves, movegenData[thisNode]);
 			printf("%d\n", printMoves(&p.board, moves, n, response));
 			printf("%s\n", response);
 			fflush(stdout);
@@ -174,7 +174,7 @@ void uciloop()
 		if(strStartsWith(str, "allmoves2"))
 		{
 			Move moves[250];
-			int n = generate2(&p.board, moves);
+			int n = generate2(&p.board, moves, movegenData[thisNode]);
 			printf("%d\n", printMoves(&p.board, moves, n, response));
 			printf("%s\n", response);
 			fflush(stdout);
@@ -187,11 +187,11 @@ void uciloop()
 			while(ptr != NULL)
 			{
 				printf("%s\n", ptr);
-				uciToMove(ptr, &p, 0, &m);
+				uciToMove(ptr, &p, 0, &m, movegenData[thisNode]);
 				printf("%d ; %d ; %d ; %d ; %d ; %" PRIu64 " ; %d ; %" PRIu64 "\n", m.piece, m.pieceAfter, m.castles, m.twoSquarePawnMove, m.enPassant, m.captures, m.capturedPiece, m.checkers);
 				printf("%d\n", squareBBToSquare(m.to & p.board.allPieces[1-p.board.us]));
-				posMakeMove(&p, &m);
-				printf("%d\n", isBoardConsistent(&p.board));
+				posMakeMove(&p, &m, movegenData[thisNode]);
+				printf("%d\n", isBoardConsistent(&p.board, movegenData[thisNode]));
 				fflush(stdout);
 				ptr = strtok(NULL, " ");
 			}
@@ -199,7 +199,7 @@ void uciloop()
 		if(strStartsWith(str, "back"))
 		{
 			posUndoMove(&p, &m);
-			printf("%d\n", isBoardConsistent(&p.board));
+			printf("%d\n", isBoardConsistent(&p.board, movegenData[thisNode]));
 			fflush(stdout);
 		}
 		if(strStartsWith(str, "printTBPattern1"))
@@ -285,13 +285,8 @@ void uciloop()
 				printf("%d files, %" PRIu64 " total ram size\n %" PRIu64 " max ram size\n", total, totalRamSize, maxRamSize);
 				fflush(stdout);
 		}
-		if(strStartsWith(str, "setoption name Threads value "))
-		{
-				nThreads = min_int(atoi(str + strlen("setoption name Threads value ")), nCores);
-				threads = (pthread_t*) realloc(threads, nThreads * sizeof(pthread_t));
-				printf("Threads set to %d\n", nThreads);
-				fflush(stdout);
-		}
+
+
 		if(strStartsWith(str, "countLegal1"))
 		{
 			ptr = strtok(str, " ");
@@ -352,6 +347,7 @@ void uciloop()
 			printf("Max legal positions: %" PRIu64 "\n", maxLegal);
 			fflush(stdout);
 		}
+
 		if(strStartsWith(str, "countLegal2"))
 		{
 			ptr = strtok(str, " ");

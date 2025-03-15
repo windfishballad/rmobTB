@@ -14,21 +14,13 @@
 
 #include "types.h"
 
+
 extern const uint64_t FILE_BB[8];
 extern const uint64_t COLUMN_BB[8];
 extern const char SquareToUci[64][2];
 extern const char FileToUci[16];
 extern const char Pieces[12];
 extern const char startPosFen[];
-
-extern uint64_t kingAttacks[SQUARE_NB];
-extern uint64_t pawnAttacks[SQUARE_NB][2];
-extern uint64_t knightAttacks[SQUARE_NB];
-extern uint64_t bishopAttacks[SQUARE_NB][512];
-extern uint64_t bishopMasks[SQUARE_NB];
-extern uint64_t rookAttacks[SQUARE_NB][4096];
-extern uint64_t rookMasks[SQUARE_NB];
-extern uint64_t betweenBB[SQUARE_NB+1][SQUARE_NB+1];
 
 
 extern const uint64_t RANK_BB[8];
@@ -37,6 +29,20 @@ extern const uint64_t FILE_BB[8];
 extern uint64_t pieceZobrist[6][2][64];
 extern uint64_t epZobrist[65];
 extern uint64_t castlingZobrist[65];
+
+typedef struct MovegenData
+{
+	uint64_t pawnAttacks[SQUARE_NB][2]; //white and black
+	uint64_t knightAttacks[SQUARE_NB];
+	uint64_t bishopAttacks[SQUARE_NB][512];
+	uint64_t bishopMasks[SQUARE_NB];
+	uint64_t rookAttacks[SQUARE_NB][4096];
+	uint64_t rookMasks[SQUARE_NB];
+	uint64_t kingAttacks[SQUARE_NB];
+	uint64_t betweenBB[SQUARE_NB+1][SQUARE_NB+1];
+} MovegenData;
+
+extern MovegenData** movegenData;
 
 typedef struct Board {
 	uint64_t pieces[PIECE_NB][2];  //king, pawn, knight, bishop, rook, queen
@@ -126,15 +132,15 @@ uint64_t diagonalAttacks(int square, uint64_t occupancy);
 
 uint64_t straightAttacks(int square, uint64_t occupancy);
 
-int makeMove(Board *b, Move *m); //1 if success, 0 if failure
+int makeMove(Board *b, Move *m, MovegenData* data); //1 if success, 0 if failure
 
-int posMakeMove(Position *p, Move *m); //1 if success, 0 if failure
+int posMakeMove(Position *p, Move *m, MovegenData* data); //1 if success, 0 if failure
 
 void undoMove(Board* b, Move* m);
 
 void posUndoMove(Position* p, Move* m);
 
-void fenToPos(char* fen, Position* p);
+void fenToPos(char* fen, Position* p, MovegenData* data);
 
 void posToFen(Position* p, int isFRC, char* res);
 
@@ -144,7 +150,7 @@ void graphicBoard(Board* b, char* res);
 
 void moveToUci(Move* m, int isFRC, char* res);
 
-void uciToMove(char* uci, Position* p, int isFRC, Move *m);
+void uciToMove(char* uci, Position* p, int isFRC, Move *m, MovegenData* data);
 
 int uciToSquare(char* uci);
 
@@ -152,9 +158,9 @@ int parseRMob(char* rMob);
 
 void writeRMob (int rMob, char* res);
 
-int attacked(Board* b, uint64_t squares, int us);
+int attacked(Board* b, uint64_t squares, int us, MovegenData* data);
 
-int isBoardConsistent(Board* b); //debug function
+int isBoardConsistent(Board* b, MovegenData* data); //debug function
 
 void graphicBitboard(uint64_t bitboard, char* res);
 
@@ -162,13 +168,13 @@ uint64_t boardZobrist(Board* b);
 
 void resetMove(Move *m);
 
-uint64_t checkers(Board *b, int us);
+uint64_t checkers(Board *b, int us, MovegenData* data);
 
-uint64_t checkersAfterMove(Board *b, Move *m);
+uint64_t checkersAfterMove(Board *b, Move *m, MovegenData* data);
 
-uint64_t pinners(Board* b, int square, int us);
+uint64_t pinners(Board* b, int square, int us, MovegenData* data);
 
-uint64_t checkersAfterMove(Board *b, Move *m);
+uint64_t checkersAfterMove(Board *b, Move *m, MovegenData* data);
 
 void inverseColors(Board* b, Board* newBoard);
 
@@ -293,9 +299,9 @@ static inline int cardinality(Board* b)
 	return popcnt(b->allPieces[0]) + popcnt(b->allPieces[1]);
 }
 
-int checkExtra(Board* b);
+int checkExtra(Board* b, MovegenData* data);
 
-int checkLegal(Board* b);
+int checkLegal(Board* b, MovegenData* data);
 
 static inline int isEqual(Board* b, Board* b2)
 {

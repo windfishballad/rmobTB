@@ -8,11 +8,25 @@
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <pthread.h>
 
 #include <sched.h>
+#include <numa.h>
 
 #include "types.h"
 #include "tb.h"
+
+int nThreads;
+int nCores;
+int cores[2048];
+int numaNodes[2048];
+int activeNumaNodes[32];
+int representativeCore[32];
+
+int thisCore;
+int thisNode;
+
+pthread_t* threads;
 
 int sumsTo(int k, int n, int N, int offset, uint8_t* res)
 {
@@ -74,7 +88,10 @@ int GetCPUCount()
 	 {
 		  if (CPU_ISSET(i, &cs))
 		  {
-			  cores[i]=count;
+			  cores[count]=i;
+			  numaNodes[count]=numa_node_of_cpu(i);
+			  activeNumaNodes[numaNodes[count]]=1;
+			  representativeCore[numaNodes[count]]=i;
 			  count++;
 		  }
 	 }

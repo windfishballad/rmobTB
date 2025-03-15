@@ -16,6 +16,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <immintrin.h>
+#include <pthread.h>
+#include <sys/mman.h>
 
 #define pext(b, m) _pext_u64(b, m)
 #define pdep(b, m)  _pdep_u64(b, m)
@@ -23,6 +25,17 @@
 #define clz(b) __builtin_clzll(b)
 #define popcnt(b) __builtin_popcountll(b)
 
+extern int nThreads;
+extern int nCores;
+extern int cores[2048];
+extern int numaNodes[2048];
+extern int activeNumaNodes[32];
+extern int representativeCore[32];
+
+extern int thisNode;
+extern int thisCore;
+
+extern pthread_t* threads;
 
 enum {
     SQUARE_NB = 64,  PIECE_NB  = 6, MAX_MOVES=1024, MAX_RMOB=512
@@ -76,6 +89,25 @@ inline uint64_t rand64(uint64_t s) {
 inline uint64_t mul_hi64(uint64_t a, uint64_t b) {
 
 	return ((unsigned __int128) a) * ((unsigned __int128) b) >> 64;
+}
+
+inline void* large_page_alloc(uint64_t size)
+{
+	uint64_t usedSize;
+
+	if(size % (1<<21))
+	{
+		usedSize = ((size>>21)+1)<<21;
+	}
+	else
+	{
+		usedSize = size;
+	}
+
+	void* res =  aligned_alloc(1<<21, usedSize);
+	madvise(res, usedSize, MADV_HUGEPAGE);
+
+	return res;
 }
 
 int GetCPUCount();

@@ -14,42 +14,56 @@
 
 #include "types.h"
 #include "board.h"
+#include "movegen.h"
 
 extern const uint64_t RIGHT_HALF, FIRST_OCTANT, FIRST_RAY;
-extern uint64_t SECOND_OCTANT, THIRD_OCTANT, FOURTH_OCTANT, FIFTH_OCTANT, SIXTH_OCTANT, SEVENTH_OCTANT, EIGHTH_OCTANT;
-extern uint64_t SECOND_RAY, THIRD_RAY, FOURTH_RAY;
 extern const uint64_t ANTIDIAGONAL;
-extern uint64_t PAWN_REGION;
-
-extern uint64_t UPRIGHTTRIANGLE, UPLEFTTRIANGLE, DOWNLEFTTRIANGLE, DOWNRIGHTTRIANGLE, SHALLOW_UPRIGHT_TRIANGLE, SHALLOW_DOWNLEFT_TRIANGLE;
 
 extern const char mapping[6];
 
 extern int inverseMapping[256];
 
-extern uint32_t *combinatorialMappings2, *combinatorialMappings3, *combinatorialMappings4;
-extern uint32_t *inverseCombinatorialMappings2, *inverseCombinatorialMappings3, *inverseCombinatorialMappings4;
-
-extern uint32_t* genericCombinatorials[5][65];
-extern uint32_t* genericCombinatorialsInverse[5][65];
-extern uint32_t combinatorialCoefficients[5][65];
-
 extern int totalPawnful[5], totalPawnless[5], totalPawnfulFiles[5], totalPawnlessFiles[5];
 
-extern uint32_t* pawnPatterns[4][3][21]; //pawnPatterns per number of pawns, number of pawns for Black, sum of ranks
-extern uint32_t pawnPatternsSize[4][3][21];
-extern uint32_t* pawnPatternsInverse[4][3][21];
-extern uint8_t pawnPatternsBits[4][3][21];
+typedef struct TBGenData
+{
+	uint64_t SECOND_OCTANT;
+	uint64_t THIRD_OCTANT;
+	uint64_t FOURTH_OCTANT;
+	uint64_t FIFTH_OCTANT;
+	uint64_t SIXTH_OCTANT;
+	uint64_t SEVENTH_OCTANT;
+	uint64_t EIGHTH_OCTANT;
+	uint64_t SECOND_RAY;
+	uint64_t THIRD_RAY;
+	uint64_t FOURTH_RAY;
+	uint64_t UPRIGHTTRIANGLE;
+	uint64_t UPLEFTTRIANGLE;
+	uint64_t DOWNLEFTTRIANGLE;
+	uint64_t DOWNRIGHTTRIANGLE;
+	uint64_t SHALLOW_UPRIGHT_TRIANGLE;
+	uint64_t SHALLOW_DOWNLEFT_TRIANGLE;
+	uint64_t SHALLOW_DOWNRIGHT_TRIANGLE;
+	uint64_t SHALLOW_UPLEFT_TRIANGLE;
+	uint64_t PAWN_REGION;
+	uint32_t* pawnPatterns[4][3][21]; //pawnPatterns per number of pawns, number of pawns for Black, sum of ranks
+	uint32_t pawnPatternsSize[4][3][21];
+	uint32_t* pawnPatternsInverse[4][3][21];
+	uint8_t pawnPatternsBits[4][3][21];
+	uint32_t* kingPatterns[2][6][2]; //for pawnless/pawnful; lead piece
+	uint32_t* kingPatternsInverse[2][6][2];
+	uint32_t kingPatternsSize[2][6][5]; //cumulative per occupation of the pawn region
+	uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fast indices
+	uint32_t* combinatorialMappings2;
+	uint32_t* combinatorialMappings3;
+	uint32_t* combinatorialMappings4;
+	uint32_t* inverseCombinatorialMappings2, *inverseCombinatorialMappings3, *inverseCombinatorialMappings4;
+	uint32_t* genericCombinatorials[5][65];
+	uint32_t* genericCombinatorialsInverse[5][65];
+	uint32_t combinatorialCoefficients[5][65];
+} TBGenData;
 
-extern uint32_t* kingPatterns[2][6][2]; //for pawnless/pawnful; lead piece; side to play; 5 in case lead piece is not for side to play
-extern uint32_t* kingPatternsInverse[2][6][2];
-extern uint32_t kingPatternsSize[2][6][5]; //total and cumulative per occupation of the pawn region
-extern uint8_t kingPatternsBits[2][6]; //number of bits needed per king pattern for fast indices
-
-extern int nThreads;
-extern int nCores;
-extern int cores[2048];
-extern pthread_t* threads;
+extern TBGenData** tbgenData;
 
 extern int maxCardinality;
 
@@ -100,6 +114,9 @@ typedef struct TBFile{
 	uint64_t cumNonResets[2];
 	uint8_t maxLegal[2];
 	TBStats* stats[2];
+	MovegenData* movegenData;
+	TBGenData* tbgenData;
+	struct TBFile* copies[32];
 
 } TBFile;
 
@@ -139,10 +156,13 @@ typedef struct TBPattern {
 	int8_t* rmobData; //one per index from -126 (-0.0) to 126(+G0.0); -127 means illegal, 0 "real draw) which starts at G63.0
 	uint8_t* accrual; //first bit indicate position is set, then 7 bits for number of legal moves
 	uint16_t* dto; //11 bits the dto, 2 bits to indicate if set or not at the current accruals being processed
-	int8_t* rmobs[2]; //alphas for the current accruals being processed
-	uint16_t* dtos[2]; //alphas for the current accrual being processed (11 bis), size of extra data for positive/negative accruals (5 bits)
+	int8_t* rmobBeta; //beta for the current accrual being processed
+	uint16_t* dtoBeta; //beta for the current accrual being processed (11 bis), size of extra data (5 bits)
 	char** xtraData; //to dump the extra data needed to reconstruct what needs to be from the accruals
 	TBStats* stats;
+	MovegenData* movegenData;
+	TBGenData* tbgenData;
+	struct TBPattern* copies[32];
 } TBPattern;
 
 
@@ -257,6 +277,7 @@ struct threadCountLegalPositionsArguments{
 	uint64_t cumNonResets;
 	uint8_t maxLegal;
 	int core;
+	int numaNode;
 };
 
 struct threadCountLegalPositions2Arguments{

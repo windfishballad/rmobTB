@@ -41,6 +41,7 @@ typedef struct ThreadData
 	uint16_t dtoThreshold;
 	int8_t accrual;
 	int core;
+	int numaNode;
 
 } ThreadData;
 
