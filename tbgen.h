@@ -40,6 +40,7 @@ typedef struct ThreadData
 	int8_t rmobThreshold;
 	uint16_t dtoThreshold;
 	int8_t accrual;
+	uint64_t xtraDataSize;
 	int core;
 	int numaNode;
 
@@ -61,7 +62,11 @@ void* threadInitializePattern(void* arg);
 
 void freeXtraData(ThreadData* data);
 
+void* threadAllocateXtraData(void* arg);
+
 void* threadFreeXtraData(void* arg);
+
+void* threadUpdateRMob(void* arg);
 
 void updatePatternStatistics(ThreadData* data);
 
@@ -84,6 +89,10 @@ void processPattern(ThreadData* data[2]);
 void* threadUpdateMatesStalemates(void* arg);
 
 void* threadSet(void* arg);
+
+void* threadSet2(void* arg);
+
+void* threadSetAlphaBeta(void* arg);
 
 void saveUncompressed(TBPattern* pattern); //behavior = 0 saves everything, behavior = 1 only saves xtraData (assumes rmobData/dto kepts in RAM)
 

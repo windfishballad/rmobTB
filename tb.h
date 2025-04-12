@@ -153,12 +153,17 @@ typedef struct TBPattern {
 	uint8_t maxLegal;
 	int fileKey;
 	int touched;
-	int8_t* rmobData; //one per index from -126 (-0.0) to 126(+G0.0); -127 means illegal, 0 "real draw) which starts at G63.0
-	uint8_t* accrual; //first bit indicate position is set, then 7 bits for number of legal moves
-	uint16_t* dto; //11 bits the dto, 2 bits to indicate if set or not at the current accruals being processed
+
+	int8_t* rmobData; //one per index from -126 (-0.0) to 126(+G0.0); -128 means illegal, 0 "real draw) which starts at G63.0. It is an alpha
+					  //at the accrual being processed
+
+	uint8_t* accrual; //7 bits for the accrual, 8th bit indicates position is set
+
+	uint16_t* dto; //11 bits the dto, 4 bits for the size of the alpha side xtraData, 1 bit for the alpha being set
 	int8_t* rmobBeta; //beta for the current accrual being processed
-	uint16_t* dtoBeta; //beta for the current accrual being processed (11 bis), size of extra data (5 bits)
-	char** xtraData; //to dump the extra data needed to reconstruct what needs to be from the accruals
+	uint16_t* dtoBeta; //beta for the current accrual being processed (11 bis), 4 bits for the size of beta side extra data
+	uint32_t** xtraData; //to dump the extra data needed to reconstruct what needs to be from the accruals\
+	//xtraData structure: chuncks of int32_t: 8 bits accrual, 8 bits rmob, 16 bits dto
 	TBStats* stats;
 	MovegenData* movegenData;
 	TBGenData* tbgenData;
