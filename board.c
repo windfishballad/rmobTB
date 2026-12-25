@@ -17,6 +17,8 @@
 
 #include "types.h"
 
+#include "movegen.h"
+
 const uint64_t RANK_BB[8] = {0xFF, 0xFF00, 0xFF0000, 0xFF000000, 0xFF00000000, 0xFF0000000000, 0xFF000000000000,
 		0xFF00000000000000};
 const uint64_t FILE_BB[8] = {0x0101010101010101, 0x0202020202020202, 0x0404040404040404, 0x0808080808080808,
@@ -795,16 +797,17 @@ void fenToPos(char* fen, Position* p, MovegenData* data)
 
 	char* resetCount = strtok(NULL, " ");
 	char* moveCount = strtok(NULL, " ");
-	if(moveCount != NULL)
-		p->plyCount = 2 * (atoi(moveCount)-1);
-	if(resetCount != NULL)
-		p->resetCount= atoi(resetCount);
+	p->plyCount = (moveCount != NULL) ? 2 * (atoi(moveCount)-1) : 0;
+	p->resetCount = (resetCount != NULL) ? atoi(resetCount) : 0;
 
 	char* rMobAccrual = strtok(NULL, " ");
-	if(rMobAccrual != NULL)
-		p->rMobAccrual = parseRMob(rMobAccrual);
 
 	p->board.checkers = checkers(&p->board, p->board.us, data);
+
+	if(rMobAccrual != NULL)
+		p->rMobAccrual = parseRMob(rMobAccrual);
+	else
+		p->rMobAccrual = accrualAfterReset(&p->board, data);
 
 }
 
@@ -881,18 +884,53 @@ int uciToSquare(char* uci)
 	return square;
 }
 
-int parseRMob(char* rMob)
+static int countLegalMoves(Board b, MovegenData* data)
+{
+	Move moves[250];
+	int nMoves = generate(&b, moves, data), nLegal = 0;
+
+	for(int i=0; i<nMoves; i++)
+		if(makeMove(&b, &moves[i], data)) //undone by itself when it fails
+		{
+			undoMove(&b, &moves[i]);
+			nLegal++;
+		}
+
+	return nLegal;
+}
+
+int accrualAfterReset(Board* b, MovegenData* data) //accrual of a position reached by a reset: what the side to play concedes in it
+{
+	Board noEp = *b;
+	noEp.epSquare = 0; //as in the tables, en passant captures are not counted
+
+	int nMoves = countLegalMoves(noEp, data);
+
+	if(!nMoves && b->epSquare && countLegalMoves(*b, data)) //not a mate nor a stalemate
+		return 0;
+
+	return -(MAX_RMOB - 2*nMoves - (b->checkers ? 0 : 1));
+}
+
+int parseRMob(char* rMob) //reads what writeRMob writes, for instance g3.0 or -g12.5. 0 if it is something else
 {
 	int sign = (*rMob == '-') ? -1 : 1;
 
+	if(*rMob == '-')
+		rMob++;
 
-	strtok(rMob, "g");
+	if((*rMob != 'g') || (rMob[1] < '0') || (rMob[1] > '9'))
+		return 0;
 
-	int objective = atoi(strtok(NULL, "."));
+	char* decimals;
+	long objective = strtol(rMob + 1, &decimals, 10);
 
-	int notCheck = (*rMob == '0') ? 0 : 1;
+	if(objective > MAX_RMOB/2)
+		return 0;
 
-	return sign * (MAX_RMOB - 2*objective - notCheck);
+	int notCheck = (decimals[0] == '.') && (decimals[1] == '5');
+
+	return sign * (MAX_RMOB - 2*(int)objective - notCheck);
 
 }
 

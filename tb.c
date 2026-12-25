@@ -594,7 +594,7 @@ void completeTBFile(TBFile* res)
 		res->kingPatternIndex[i] = tbgenData[thisNode]->kingPatterns[res->pawnful ? 1 : 0][min(5,res->leadPiece[i])][i];
 		res->inverseKingPatternIndex[i] = tbgenData[thisNode]->kingPatternsInverse[res->pawnful ? 1 : 0][min(5,res->leadPiece[i])][i];
 		if(res->pawnful)
-			for(int j=0; j<5; j++)
+			for(int j=0; j<4; j++)
 				res->kingPatternSize[i][j] = tbgenData[thisNode]->kingPatternsSize[1][min(5,res->leadPiece[i])][j+1]-tbgenData[thisNode]->kingPatternsSize[1][min(5,res->leadPiece[i])][j];
 		else
 			res->kingPatternSize[i][0] = tbgenData[thisNode]->kingPatternsSize[0][min(5,res->leadPiece[i])][0];

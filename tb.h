@@ -68,18 +68,6 @@ extern TBGenData** tbgenData;
 extern int maxCardinality;
 
 
-inline int greaterOrEqual(int8_t score1, uint16_t dto1, int8_t score2, uint16_t dto2)
-{
-	if(score1 > score2)
-		return 1;
-	if(score1 < score2)
-		return 0;
-	if(score1> 0)
-		return (dto1 <= dto2);
-	else
-		return (dto1 >= dto2);
-}
-
 uint32_t combinatorial(int k, int n);
 uint32_t power(int k, int n);
 
@@ -159,11 +147,12 @@ typedef struct TBPattern {
 
 	uint8_t* accrual; //7 bits for the accrual, 8th bit indicates position is set
 
-	uint16_t* dto; //11 bits the dto, 4 bits for the size of the alpha side xtraData, 1 bit for the alpha being set
+	uint16_t* dto; //11 bits the dto, 1 bit for the alpha having changed since the last extra data. See tbgen.h
 	int8_t* rmobBeta; //beta for the current accrual being processed
-	uint16_t* dtoBeta; //beta for the current accrual being processed (11 bis), 4 bits for the size of beta side extra data
-	uint32_t** xtraData; //to dump the extra data needed to reconstruct what needs to be from the accruals\
-	//xtraData structure: chuncks of int32_t: 8 bits accrual, 8 bits rmob, 16 bits dto
+	uint16_t* dtoBeta; //beta for the current accrual being processed (11 bits), 1 bit for having changed, 1 bit for extra data being present
+	int8_t* resetRmob; //best score after a reset, -128 if there is none
+	uint16_t* resetDtoShort; //shortest and longest distances of the resets with that score
+	uint16_t* resetDtoLong;
 	TBStats* stats;
 	MovegenData* movegenData;
 	TBGenData* tbgenData;
