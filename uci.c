@@ -498,13 +498,18 @@ void uciloop()
 			fflush(stdout);
 		}
 
-		if(strStartsWith(str, "generate"))
+		if(strStartsWith(str, "generate") || strStartsWith(str, "resume"))
 		{
 			ptr = strtok(str, " ");
 			ptr = strtok(NULL, " ");
-			int n = atoi(ptr);
+			int n = ptr ? atoi(ptr) : 0;
 
-			maxCardinality=n;
+			if((n < 2) || (n > 6))
+			{
+				printf("Give a number of pieces from 2 to 6\n");
+				fflush(stdout);
+				continue;
+			}
 
 			printf("\n\n");
 
@@ -512,23 +517,7 @@ void uciloop()
 			gettimeofday(&time, NULL);
 			int64_t now = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;
 
-			for(int k=2; k<=n;k++)
-			{
-				for(int j=0;j<totalPawnlessFiles[k-2];j++)
-				{
-					processFile(*(pawnlessFiles[k-2]+j));
-					free((*(pawnlessFiles[k-2]+j))->stats[0]);
-					free((*(pawnlessFiles[k-2]+j))->stats[1]);
-					fflush(stdout);
-				}
-				for(int j=0;j<totalPawnfulFiles[k-2];j++)
-				{
-					processFile(*(pawnfulFiles[k-2]+j));
-					free((*(pawnfulFiles[k-2]+j))->stats[0]);
-					free((*(pawnfulFiles[k-2]+j))->stats[1]);
-					fflush(stdout);
-				}
-			}
+			generateTables(n, strStartsWith(str, "resume"));
 
 			gettimeofday(&time, NULL);
 			int64_t then = ((int64_t) time.tv_sec) * 1000 + time.tv_usec / 1000;

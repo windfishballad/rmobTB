@@ -45,4 +45,8 @@ void freePairsMemory(PairsMemory* memory);
 
 uint8_t* compressPairs(PairsMemory* memory, const uint8_t* scores, uint32_t n, size_t* size);
 
+//Writes all the n scores. Returns 0 if the data is damaged
+
+int decompressPairs(const uint8_t* data, size_t size, uint8_t* scores, uint32_t n);
+
 #endif /* TBPAIRS_H_ */

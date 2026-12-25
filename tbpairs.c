@@ -284,3 +284,40 @@ uint8_t* compressPairs(PairsMemory* memory, const uint8_t* scores, uint32_t n, s
 	}
 	return data;
 }
+
+int decompressPairs(const uint8_t* data, size_t size, uint8_t* scores, uint32_t n)
+{
+	PairsHeader header;
+	if(!n || (size < sizeof(PairsHeader)))
+		return 0;
+	memcpy(&header, data, sizeof(PairsHeader));
+
+	if((header.nSymbols > PAIRS_MAX_SYMBOLS) || !header.symbolBits || (header.symbolBits > 12) || (header.spanLog > 16))
+		return 0;
+
+	const uint32_t* symbols = (const uint32_t*) (const void*) (data + sizeof(PairsHeader));
+	size_t start = sizeof(PairsHeader) + (header.nSymbols + (size_t) ((n - 1) >> header.spanLog) + 1) * sizeof(uint32_t);
+
+	if(start + ((uint64_t) header.nText * header.symbolBits + 7) / 8 + PAIRS_PADDING > size)
+		return 0;
+
+	//A pair is always made of symbols defined before it
+
+	for(uint32_t s = 0; s < header.nSymbols; s++)
+	{
+		uint32_t left = symbols[s] & 4095, right = (symbols[s] >> 12) & 4095;
+		if((symbolLength(symbols[s]) > 1) && ((left >= s) || (right >= s) || (symbolLength(symbols[left]) + symbolLength(symbols[right]) != symbolLength(symbols[s]))))
+			return 0;
+	}
+
+	uint32_t position = 0;
+
+	for(uint32_t i = 0; i < header.nText; i++)
+	{
+		uint32_t symbol = readSymbol(data + start, i, header.symbolBits);
+		if((symbol >= header.nSymbols) || (symbolLength(symbols[symbol]) > n - position))
+			return 0;
+		position += expand(symbols, symbol, scores + position);
+	}
+	return position == n;
+}

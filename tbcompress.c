@@ -25,6 +25,7 @@
 #include "tbgen.h"
 #include "tbcompress.h"
 #include "tbpairs.h"
+#include "tbresume.h"
 
 #define MAX_SUM_OF_RANKS 20 //4 pawns
 #define BLOCKS_PER_THREAD 16
@@ -501,8 +502,11 @@ void saveCompressed(TBFile* file)
 		if(fseeko(files[t], sizeof(CompressedHeader), SEEK_SET))
 			fail(partialPaths[t], "seek error");
 		checkedWrite(blocks[t], nBlocks[t] * sizeof(CompressedBlock), files[t], partialPaths[t]);
-		if(fclose(files[t]) || rename(partialPaths[t], paths[t]))
+
+		int fd = fflush(files[t]) ? -1 : dup(fileno(files[t]));
+		if((fd < 0) || fclose(files[t]))
 			fail(paths[t], "can't complete file");
+		publishFile(fd, partialPaths[t], paths[t]);
 		free(blocks[t]);
 	}
 

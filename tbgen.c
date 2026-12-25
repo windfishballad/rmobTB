@@ -28,6 +28,7 @@
 #include "tbgen.h"
 #include "tbcompress.h"
 #include "tbxtra.h"
+#include "tbresume.h"
 
 char rmobPath[1000];
 char dtoPath[1000];
@@ -534,11 +535,19 @@ void processFile(TBFile* file)
 	//Descent over patterns, 1 step if symmetric, 2 steps if not symmetric
 
 	int step = file->symmetric? 1 : 2;
+	int nSkipped = 0;
 
-
+	restoreDependencies(file);
 
 	for(int i=0; i < file->nPatterns; i+=step)
 	{
+		//Solved before an interruption
+
+		if(isSolved(TBPatterns[file->patternKeys[i]]) && ((step == 1) || isSolved(TBPatterns[file->patternKeys[i]+32])))
+		{
+			nSkipped += step;
+			continue;
+		}
 
 		ThreadData* data[2]; //White to play and black to play
 
@@ -660,9 +669,37 @@ void processFile(TBFile* file)
 	deleteTemporaryFiles(file);
 
 
+	if(nSkipped)
+		printf("%s: %d of %d patterns were already solved, they are not in the statistics\n", file->pattern, nSkipped, file->nPatterns);
+
 	printFileStats(file);
 
 
+}
+
+void generateTables(int cardinality, int resume)
+{
+	maxCardinality = cardinality;
+	startGeneration(resume);
+
+	for(int k=0; k <= cardinality - 2; k++)
+		for(int j=0; j < totalPawnlessFiles[k] + totalPawnfulFiles[k]; j++)
+		{
+			TBFile* file = j < totalPawnlessFiles[k] ? pawnlessFiles[k][j] : pawnfulFiles[k][j - totalPawnlessFiles[k]];
+
+			if(resume && isFinished(file))
+			{
+				printf("%s: already finished\n", file->pattern);
+				deleteTemporaryFiles(file);
+			}
+			else
+			{
+				processFile(file);
+				free(file->stats[0]);
+				free(file->stats[1]);
+			}
+			fflush(stdout);
+		}
 }
 
 void printRmob(char* res, int8_t rMob)
@@ -1158,59 +1195,29 @@ void processPattern(ThreadData* data[2])
 
 void saveUncompressed(TBPattern* pattern)
 {
-
-	char filePath[2][1025];
-
-	strcpy(filePath[0], tempRmobPath);
-	strcpy(filePath[1], tempDtoPath);
-
-	strcat(filePath[0],"/");
-	strcat(filePath[0],pattern->pattern);
-	strcat(filePath[1],"/");
-	strcat(filePath[1],pattern->pattern);
-
-	strcat(filePath[0],".rmobU");
-	strcat(filePath[1],".dtoU");
-
 	pthread_t writeThread[2];
-	ThreadWriteData* writeData = malloc(2 * sizeof(ThreadWriteData));
+	ThreadWriteData writeData[2];
+
+	snprintf(writeData[0].path, sizeof(writeData[0].path), "%s/%s.rmobU", tempRmobPath, pattern->pattern);
+	writeData[0].buffer = (char*) pattern->rmobData;
+	writeData[0].size = pattern->nIndex * sizeof(int8_t);
+
+	snprintf(writeData[1].path, sizeof(writeData[1].path), "%s/%s.dtoU", tempDtoPath, pattern->pattern);
+	writeData[1].buffer = (char*) pattern->dto;
+	writeData[1].size = pattern->nIndex * sizeof(uint16_t);
 
 	for(int i=0; i<2; i++)
-	{
-		struct stat s;
-		if(stat(filePath[i], &s) == 0)
-			remove(filePath[i]);
-
-		writeData[i].file = fopen(filePath[i],"wb");
-
-		switch(i)
-		{
-		case 0:
-			writeData[i].buffer = (char*) pattern->rmobData;
-			writeData[i].size = pattern->nIndex * sizeof(int8_t);
-			break;
-		case 1:
-			writeData[i].buffer = (char*) pattern->dto;
-			writeData[i].size = pattern->nIndex * sizeof(uint16_t);
-		}
 		pthread_create(writeThread+i,NULL,threadSaveUncompressed,(void*) (writeData+i));
-	}
+
 	for(int i=0;i<2;i++)
-	{
 		pthread_join(writeThread[i],NULL);
-	}
-
-	free(writeData);
-
-
 }
 
 void* threadSaveUncompressed(void* arg)
 {
 	ThreadWriteData* data = (ThreadWriteData*) arg;
 
-	fwrite(data->buffer, 1, data->size, data->file);
-	fclose(data->file);
+	writeFile(data->path, data->buffer, data->size);
 
 	return NULL;
 }
@@ -1218,9 +1225,15 @@ void* threadSaveUncompressed(void* arg)
 void* threadReadUncompressed(void* arg)
 {
 	ThreadWriteData* data = (ThreadWriteData*) arg;
+	FILE* file = fopen(data->path, "rb");
 
-	fread(data->buffer, 1 , data->size, data->file);
-	fclose(data->file);
+	if(!file || (fread(data->buffer, 1 , data->size, file) != data->size))
+	{
+		fflush(stdout);
+		fprintf(stderr, "%s: missing or incomplete uncompressed file\n", data->path);
+		exit(EXIT_FAILURE);
+	}
+	fclose(file);
 
 	return NULL;
 }
@@ -1240,12 +1253,7 @@ void loadDependencies(TBPattern* pattern)
 		TBPatterns[dependencyKeys[i]]->dto = (uint16_t*) malloc(TBPatterns[dependencyKeys[i]]->nIndex * sizeof(uint16_t));
 		for(int j=0; j<2; j++)
 		{
-			char filePath[1025];
-			strcpy(filePath,j ? tempDtoPath : tempRmobPath);
-			strcat(filePath,"/");
-			strcat(filePath,TBPatterns[dependencyKeys[i]]->pattern);
-			strcat(filePath,j ? ".dtoU" : ".rmobU");
-			writeData[j].file = fopen(filePath,"rb");
+			snprintf(writeData[j].path, sizeof(writeData[j].path), "%s/%s.%s", j ? tempDtoPath : tempRmobPath, TBPatterns[dependencyKeys[i]]->pattern, j ? "dtoU" : "rmobU");
 			switch(j)
 			{
 			case 0:

@@ -20,6 +20,7 @@
 #include "tb.h"
 #include "tbgen.h"
 #include "tbxtra.h"
+#include "tbresume.h"
 
 #define XTRA_LOG_LONG 2047u
 #define XTRA_LOG_WORDS (1u << 18) //largest chunk
@@ -500,6 +501,5 @@ void saveXtraData(ThreadData* data, TBPattern* pattern)
 
 	writeAt(fd, &header, sizeof(XtraHeader), 0, partialPath);
 
-	if(close(fd) || rename(partialPath, filePath))
-		fail(filePath);
+	publishFile(fd, partialPath, filePath);
 }

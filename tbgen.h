@@ -27,6 +27,10 @@ void prepareFolders();
 
 void processFile(TBFile* file);
 
+//Makes all the tables up to a number of pieces. With resume, only what is not finished yet (see tbresume.h)
+
+void generateTables(int cardinality, int resume);
+
 typedef struct ThreadData
 {
 	uint64_t firstIndex;
@@ -52,7 +56,7 @@ typedef struct ThreadData
 
 typedef struct ThreadWriteData
 {
-	FILE* file;
+	char path[1100];
 	char* buffer;
 	uint64_t size;
 } ThreadWriteData;
