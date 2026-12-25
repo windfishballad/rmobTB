@@ -154,6 +154,8 @@ void uciToMove(char* uci, Position* p, int isFRC, Move *m, MovegenData* data);
 
 int uciToSquare(char* uci);
 
+int accrualAfterReset(Board* b, MovegenData* data);
+
 int parseRMob(char* rMob);
 
 void writeRMob (int rMob, char* res);
