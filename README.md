@@ -11,6 +11,8 @@ Related projects:
 
 With reset mobility, a side which can't mate still has something to play for: leaving the opponent with as few legal moves as possible.
 
+Reset mobility, also called r-mobility, was created by Aloril of the [TCEC](https://tcec-chess.com), the Top Chess Engine Championship. The TCEC wiki explains it in detail: [R-Mobility](https://wiki.chessdom.org/R-Mobility).
+
 - In each position, the side to play **concedes** a mobility: `G n` if it is in check with n legal moves, `G n.5` if it is not in check. So a mate is `G0.0` and a stalemate `G0.5`.
 - The lower the mobility, the better for the opponent, who has **secured** it.
 - Captures and pawn moves are **resets**: what was obtained before them is lost.
