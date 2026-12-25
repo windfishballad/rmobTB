@@ -40,11 +40,11 @@ With equal scores, the side for which the score is better than the accrual takes
 
     make
 
-This needs Linux, clang 18 and a processor with AVX-512. On Ubuntu:
+This needs Linux, clang 18 and a processor with AVX2 and BMI2. BMI2 is slow on AMD processors before Zen 3. On Ubuntu:
 
     sudo apt install clang-18 llvm-18-linker-tools liblzma-dev libnuma-dev libgoogle-perftools-dev
 
-`make simple` builds a slower program without AVX-512 (BMI2 is still needed), link time optimization or tcmalloc.
+`make simple` builds a slower program without AVX2, link time optimization or tcmalloc.
 
 ### Folders
 
