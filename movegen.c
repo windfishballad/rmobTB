@@ -1390,6 +1390,8 @@ uint64_t perftPrint(Board* b, int n, char* str)
 
 uint64_t perft(Board* b, int n)
 {
+	if(n < 1)
+		return 1;
 
 
 	uint64_t res=0;
@@ -1433,6 +1435,8 @@ uint64_t perft(Board* b, int n)
 
 uint64_t perft2(Board* b, int n)
 {
+	if(n < 1)
+		return 1;
 
 
 	uint64_t res=0;
@@ -1477,7 +1481,7 @@ uint64_t perft2(Board* b, int n)
 uint64_t perftRoot(Board* b, int n, char* str)
 {
 	Move m[256];
-	char s[6];
+	char s[6] = "";
 
 	int count = generate(b, m, movegenData[thisNode]);
 	uint64_t total = 0;
@@ -1502,7 +1506,7 @@ uint64_t perftRoot(Board* b, int n, char* str)
 uint64_t perftRoot2(Board* b, int n, char* str)
 {
 	Move m[256];
-	char s[6];
+	char s[6] = "";
 
 	int count = generate2(b, m, movegenData[thisNode]);
 	uint64_t total = 0;

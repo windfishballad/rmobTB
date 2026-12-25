@@ -24,10 +24,11 @@
 void uciloop()
 {
 	Position p;
-	Move m;
+	Move played[MAX_MOVES]; //for the back command
+	int nPlayed = 0;
 	char fen[100];
 	char* ptr;
-	char response[8192];
+	char response[8192] = "";
 	strcpy(fen, startPosFen);
 	fenToPos(fen, &p, movegenData[thisNode]);
 
@@ -54,6 +55,7 @@ void uciloop()
 			ptr = strtok(str, " ");
 			ptr = strtok(NULL, "");
 			fenToPos(ptr, &p, movegenData[thisNode]);
+			nPlayed = 0;
 
 		}
 
@@ -81,7 +83,7 @@ void uciloop()
 			elapsed = elapsed % (60*1000);
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
-			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " milliseconds.\n", days, hours, minutes, seconds, elapsed);
 
 
 			printf("%" PRIu64 "\n",n);
@@ -112,7 +114,7 @@ void uciloop()
 			elapsed = elapsed % (60*1000);
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
-			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " milliseconds.\n", days, hours, minutes, seconds, elapsed);
 
 
 			printf("%" PRIu64 "\n",n);
@@ -186,11 +188,20 @@ void uciloop()
 			ptr = strtok(NULL, " ");
 			while(ptr != NULL)
 			{
+				if(nPlayed == MAX_MOVES)
+				{
+					printf("Too many moves\n");
+					fflush(stdout);
+					break;
+				}
+
+				Move m;
 				printf("%s\n", ptr);
 				uciToMove(ptr, &p, 0, &m, movegenData[thisNode]);
 				printf("%d ; %d ; %d ; %d ; %d ; %" PRIu64 " ; %d ; %" PRIu64 "\n", m.piece, m.pieceAfter, m.castles, m.twoSquarePawnMove, m.enPassant, m.captures, m.capturedPiece, m.checkers);
 				printf("%d\n", squareBBToSquare(m.to & p.board.allPieces[1-p.board.us]));
-				posMakeMove(&p, &m, movegenData[thisNode]);
+				if(posMakeMove(&p, &m, movegenData[thisNode]))
+					played[nPlayed++] = m;
 				printf("%d\n", isBoardConsistent(&p.board, movegenData[thisNode]));
 				fflush(stdout);
 				ptr = strtok(NULL, " ");
@@ -198,8 +209,13 @@ void uciloop()
 		}
 		if(strStartsWith(str, "back"))
 		{
-			posUndoMove(&p, &m);
-			printf("%d\n", isBoardConsistent(&p.board, movegenData[thisNode]));
+			if(nPlayed)
+			{
+				posUndoMove(&p, &played[--nPlayed]);
+				printf("%d\n", isBoardConsistent(&p.board, movegenData[thisNode]));
+			}
+			else
+				printf("No move to take back\n");
 			fflush(stdout);
 		}
 		if(strStartsWith(str, "printTBPattern1"))
@@ -340,7 +356,7 @@ void uciloop()
 			elapsed = elapsed % (60*1000);
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
-			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " milliseconds.\n", days, hours, minutes, seconds, elapsed);
 			printf("Total indices: %" PRIu64 "\n", totalIndex);
 			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
 			printf("Max indices: %" PRIu64 "\n", maxIndex);
@@ -425,7 +441,7 @@ void uciloop()
 			elapsed = elapsed % (60*1000);
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
-			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " milliseconds.\n", days, hours, minutes, seconds, elapsed);
 			printf("Total fast indices: %" PRIu64 "\n", totalFastIndex);
 			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
 			printf("Max indices: %" PRIu64 "\n", maxFastIndex);
@@ -490,7 +506,7 @@ void uciloop()
 			elapsed = elapsed % (60*1000);
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
-			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " milliseconds.\n", days, hours, minutes, seconds, elapsed);
 			printf("Total fast indices: %" PRIu64 "\n", totalFastIndex);
 			printf("Total legal positions: %" PRIu64 "\n", totalLegal );
 			printf("Max indices: %" PRIu64 "\n", maxFastIndex);
@@ -530,7 +546,7 @@ void uciloop()
 			elapsed = elapsed % (60*1000);
 			int64_t seconds = elapsed / 1000;
 			elapsed = elapsed % 1000;
-			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " microseconds.\n", days, hours, minutes, seconds, elapsed);
+			printf("Time taken ; %" PRId64 " days, %" PRId64 " hours, %" PRId64 " minutes, %" PRId64 " seconds, %" PRId64 " milliseconds.\n", days, hours, minutes, seconds, elapsed);
 			fflush(stdout);
 		}
 
