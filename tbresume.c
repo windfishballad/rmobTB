@@ -24,6 +24,7 @@
 #include "board.h"
 #include "tb.h"
 #include "tbgen.h"
+#include "tbthreads.h"
 #include "tbcompress.h"
 #include "tbpairs.h"
 #include "tbresume.h"
@@ -182,7 +183,7 @@ static int openCompressed(CompressedFile* c, const TBFile* file, int type)
 	uint64_t nBlocks = (nPositions + blockSizes[type] - 1) / blockSizes[type];
 	uint64_t end = sizeof(CompressedHeader) + nBlocks * sizeof(CompressedBlock);
 
-	int ok = (c->header.magic == COMPRESSED_MAGIC) && (c->header.version == (type == COMPRESSED_RMOB ? COMPRESSED_RMOB_VERSION : COMPRESSED_VERSION))
+	int ok = (c->header.magic == COMPRESSED_MAGIC) && (c->header.version == COMPRESSED_FORMAT(type))
 			&& (c->header.type == (uint32_t) type) && (c->header.blockPositions == blockSizes[type]) && (c->header.nBlocks == nBlocks)
 			&& (c->header.size[0] == file->size[0]) && (c->header.size[1] == file->size[1])
 			&& !memcmp(c->header.materialKey, file->materialKey, sizeof(c->header.materialKey)) && (end <= c->size);
@@ -253,18 +254,8 @@ typedef struct RestoreJob //shared by all the threads
 typedef struct RestoreThreadData
 {
 	RestoreJob* job;
-	int core;
 	int numaNode;
 } RestoreThreadData;
-
-static void pinToCore(int core)
-{
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(core, &cpuset);
-	pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &cpuset);
-}
 
 static void failDamaged(const TBFile* file, int type)
 {
@@ -278,8 +269,6 @@ static void* threadDecompress(void* arg)
 	RestoreThreadData* data = (RestoreThreadData*) arg;
 	RestoreJob* job = data->job;
 	uint64_t nPositions = job->file->size[0] + job->file->size[1], i;
-
-	pinToCore(data->core);
 
 	const CompressedFile* c = job->compressed + COMPRESSED_RMOB;
 	while((i = __atomic_fetch_add(job->next, 1, __ATOMIC_RELAXED)) < c->header.nBlocks)
@@ -319,8 +308,6 @@ static void* threadRestorePattern(void* arg)
 	TBFile* file = job->file->copies[data->numaNode];
 	uint64_t first;
 
-	pinToCore(data->core);
-
 	while((first = __atomic_fetch_add(job->next, INDICES_PER_STEP, __ATOMIC_RELAXED)) < pattern->nIndex)
 		for(uint64_t i = first; i < min(first + INDICES_PER_STEP, pattern->nIndex); i++)
 		{
@@ -342,15 +329,7 @@ static void* threadRestorePattern(void* arg)
 static void runThreads(void* (*function)(void*), RestoreThreadData* data)
 {
 	data->job->next[0] = data->job->next[1] = 0;
-
-	for(int i=1; i<nThreads; i++)
-		if(pthread_create(threads+i, NULL, function, (void*) (data+i)))
-			fail(data->job->file->pattern, "can't create thread");
-
-	function(data);
-
-	for(int i=1; i<nThreads; i++)
-		pthread_join(threads[i], NULL);
+	runOnThreads(function, data, sizeof(RestoreThreadData), nThreads);
 }
 
 //Restores patterns of a single table
@@ -380,7 +359,6 @@ static void restorePatterns(TBFile* file, TBPattern** patterns, int nPatterns)
 	for(int i=0; i<nThreads; i++)
 	{
 		data[i].job = &job;
-		data[i].core = cores[i];
 		data[i].numaNode = numaNodes[i];
 	}
 

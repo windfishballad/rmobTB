@@ -145,6 +145,8 @@ typedef struct TBPattern {
 	int8_t* rmobData; //one per index from -126 (-0.0) to 126(+G0.0); -128 means illegal, 0 "real draw) which starts at G63.0. It is an alpha
 					  //at the accrual being processed
 
+	uint8_t* marks; //positions which have to be computed again, see tbgen.c
+
 	uint8_t* accrual; //7 bits for the accrual, 8th bit indicates position is set
 
 	uint16_t* dto; //11 bits the dto, 1 bit for the alpha having changed since the last extra data. See tbgen.h

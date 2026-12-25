@@ -21,6 +21,7 @@
 #include "tbgen.h"
 #include "tbxtra.h"
 #include "tbresume.h"
+#include "tbthreads.h"
 
 #define XTRA_LOG_LONG 2047u
 #define XTRA_LOG_WORDS (1u << 18) //largest chunk
@@ -109,15 +110,6 @@ static void readAt(int fd, void* buffer, size_t size, uint64_t offset, const cha
 	}
 }
 
-static void setAffinity(const ThreadData* data)
-{
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(data->core, &cpuset);
-	pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &cpuset);
-}
-
 XtraLog* openXtraLog(TBPattern* pattern)
 {
 	XtraLog* log = (XtraLog*) checkedMalloc(sizeof(XtraLog));
@@ -145,7 +137,6 @@ void closeXtraLog(XtraLog* log)
 void* threadAllocateXtraData(void* arg)
 {
 	ThreadData* data = (ThreadData*) arg;
-	setAffinity(data);
 
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
 		if(!(data->pattern->accrual[i] & 128)) // position is unset
@@ -154,9 +145,29 @@ void* threadAllocateXtraData(void* arg)
 	return NULL;
 }
 
-static void writeChunk(ThreadData* data, const uint32_t* words, uint32_t nWords)
+//Writes the chunks which are still in memory. Until then, their offset is the one in the buffer
+
+static void flushChunks(ThreadData* data)
 {
-	if(!nWords)
+	if(!data->nXtraWords)
+		return;
+
+	uint64_t size = data->nXtraWords * sizeof(uint32_t);
+	uint64_t offset = __atomic_fetch_add(&(data->xtraLog->size), size, __ATOMIC_RELAXED);
+	writeAt(data->xtraLog->fd, data->xtraWords, size, offset, data->xtraLog->path);
+
+	for(int i = data->nWrittenChunks; i < data->nXtraChunks; i++)
+		data->xtraChunks[i].offset += offset;
+
+	data->nWrittenChunks = data->nXtraChunks;
+	data->nXtraWords = 0;
+}
+
+//Ends the chunk which starts at firstWord in the buffer
+
+static void endChunk(ThreadData* data, uint32_t firstWord)
+{
+	if(data->nXtraWords == firstWord)
 		return;
 
 	if(data->nXtraChunks == data->maxXtraChunks)
@@ -168,10 +179,9 @@ static void writeChunk(ThreadData* data, const uint32_t* words, uint32_t nWords)
 	}
 
 	XtraChunk* chunk = data->xtraChunks + data->nXtraChunks++;
-	chunk->nWords = nWords;
+	chunk->nWords = data->nXtraWords - firstWord;
 	chunk->accrual = (uint8_t) data->accrual;
-	chunk->offset = __atomic_fetch_add(&(data->xtraLog->size), nWords * sizeof(uint32_t), __ATOMIC_RELAXED);
-	writeAt(data->xtraLog->fd, words, nWords * sizeof(uint32_t), chunk->offset, data->xtraLog->path);
+	chunk->offset = firstWord * sizeof(uint32_t);
 }
 
 //Records the values of all path dependent positions when reached with accrual data->accrual, if they may have changed since the previous one.
@@ -180,15 +190,20 @@ static void writeChunk(ThreadData* data, const uint32_t* words, uint32_t nWords)
 void* threadRecordXtraData(void* arg)
 {
 	ThreadData* data = (ThreadData*) arg;
-	setAffinity(data);
+
+	if(data->xtraDone)
+		return NULL;
 
 	TBPattern* pattern = data->pattern;
-	uint32_t* words = NULL;
-	uint32_t nWords = 0;
+	int done = 1;
+	uint32_t firstWord = data->nXtraWords; //of the current chunk
 	uint64_t previous = data->firstIndex;
 
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
 	{
+		if(!(pattern->accrual[i] & 128))
+			done = 0; //still unset, its value can change
+
 		if(!((pattern->dto[i] | pattern->dtoBeta[i]) & XTRA_CHANGED) || !(pattern->dtoBeta[i] & XTRA_PRESENT))
 			continue;
 
@@ -208,31 +223,32 @@ void* threadRecordXtraData(void* arg)
 			if(!set && (rmob == (beta ? data->accrual : - data->accrual)) && !(*dto & 2047))
 				word = (1u << 11) | ((uint32_t) beta << 20);
 
-			if(!words)
-				words = (uint32_t*) checkedMalloc(XTRA_LOG_WORDS * sizeof(uint32_t));
+			if(!data->xtraWords)
+				data->xtraWords = (uint32_t*) checkedMalloc(XTRA_LOG_WORDS * sizeof(uint32_t));
 
 			uint64_t difference = i - previous;
 			previous = i;
 
 			if(difference < XTRA_LOG_LONG)
-				words[nWords++] = word | ((uint32_t) difference << 21);
+				data->xtraWords[data->nXtraWords++] = word | ((uint32_t) difference << 21);
 			else
 			{
-				words[nWords++] = word | (XTRA_LOG_LONG << 21);
-				words[nWords++] = (uint32_t) difference;
-				words[nWords++] = (uint32_t) (difference >> 32);
+				data->xtraWords[data->nXtraWords++] = word | (XTRA_LOG_LONG << 21);
+				data->xtraWords[data->nXtraWords++] = (uint32_t) difference;
+				data->xtraWords[data->nXtraWords++] = (uint32_t) (difference >> 32);
 			}
 
-			if(nWords > XTRA_LOG_WORDS - 3)
+			if(data->nXtraWords > XTRA_LOG_WORDS - 3)
 			{
-				writeChunk(data, words, nWords);
-				nWords = 0;
+				endChunk(data, firstWord);
+				flushChunks(data);
+				firstWord = 0;
 			}
 		}
 	}
 
-	writeChunk(data, words, nWords);
-	free(words);
+	endChunk(data, firstWord);
+	data->xtraDone = done;
 
 	return NULL;
 }
@@ -247,19 +263,7 @@ void recordXtraData(ThreadData* data[2], int8_t accrual)
 		for(int i=0; i<nThreads; i++)
 			(data[j]+i)->accrual = accrual;
 
-		for(int i=1; i<nThreads; i++)
-			if(!(data[j]+i)->xtraDone)
-				pthread_create(threads+i, NULL, threadRecordXtraData, (void*) (data[j]+i));
-
-		if(!data[j]->xtraDone)
-			threadRecordXtraData(data[j]);
-
-		for(int i=1; i<nThreads; i++)
-			if(!(data[j]+i)->xtraDone)
-				pthread_join(threads[i], NULL);
-
-		for(int i=0; i<nThreads; i++)
-			(data[j]+i)->xtraDone = !(data[j]+i)->unset;
+		runOnThreads(threadRecordXtraData, data[j], sizeof(ThreadData), nThreads);
 	}
 }
 
@@ -333,7 +337,10 @@ static void* threadMerge(void* arg)
 {
 	XtraMergeData* merge = (XtraMergeData*) arg;
 	ThreadData* data = merge->data;
-	setAffinity(data);
+
+	flushChunks(data);
+	free(data->xtraWords);
+	data->xtraWords = NULL;
 
 	XtraRun runs[XTRA_FIRST_ACCRUAL + 1];
 	int nRuns = 0;
@@ -429,27 +436,6 @@ static void* threadMerge(void* arg)
 	return NULL;
 }
 
-static void runMerge(XtraMergeData* merges)
-{
-	uint8_t started[2048]; //same limit as cores and numaNodes
-
-	for(int i=1; i<nThreads; i++)
-	{
-		started[i] = 0;
-		if(!merges[i].data->nIndices)
-			continue;
-		started[i] = !pthread_create(threads+i, NULL, threadMerge, (void*) (merges+i));
-		if(!started[i])
-			threadMerge(merges+i);
-	}
-
-	threadMerge(merges);
-
-	for(int i=1; i<nThreads; i++)
-		if(started[i])
-			pthread_join(threads[i], NULL);
-}
-
 //The number of entries of each position has to be known before writing them, so the log is merged twice. The file only gets its final name once complete
 
 void saveXtraData(ThreadData* data, TBPattern* pattern)
@@ -486,7 +472,7 @@ void saveXtraData(ThreadData* data, TBPattern* pattern)
 			merges[i].entriesOffset = merges[i].countsOffset + pattern->nIndex;
 		}
 
-		runMerge(merges);
+		runOnThreads(threadMerge, merges, sizeof(XtraMergeData), nThreads);
 
 		for(int i=0; i<nThreads; i++)
 		{
@@ -495,7 +481,7 @@ void saveXtraData(ThreadData* data, TBPattern* pattern)
 			merges[i].writeEntries = 1;
 		}
 
-		runMerge(merges);
+		runOnThreads(threadMerge, merges, sizeof(XtraMergeData), nThreads);
 		free(merges);
 	}
 

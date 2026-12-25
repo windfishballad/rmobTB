@@ -55,8 +55,8 @@ The folders are set in `prepareFolders()`, in `tbgen.c`. **Change them before bu
 | Variable | Default | Content |
 |---|---|---|
 | `rmobPath` | `/mnt/ssd-0/rMob` | `.rmob` files |
-| `dtoPath` | `/mnt/hdd-0/dto` | `.dto` files |
-| `xtraPath` | `/mnt/hdd-1/xtra` | `.xtra` files |
+| `dtoPath` | `/mnt/ssd-1/dto` | `.dto` files |
+| `xtraPath` | `/mnt/ssd-1/xtra` | `.xtra` files |
 | `tempRmobPath` | `/mnt/ssd-1/tempRmob` | uncompressed scores |
 | `tempDtoPath` | `/mnt/ssd-1/tempDto` | uncompressed distances |
 | `tempXtraPath` | `/mnt/ssd-0/tempXtra` | uncompressed extra data, and the logs written while solving |
@@ -85,8 +85,8 @@ Statistics are printed after each table.
 ### Resources
 
 - **Processors.** One thread is started for each processor available, with its memory on the same NUMA node. To use only some of them: `taskset -c 0-63 ./rmobTB`.
-- **Memory.** A table is solved one pawn pattern (ranks of the pawns) at a time. This takes 12 bytes for each position of the pattern, for each side to play, and 3 bytes for each position of the patterns reached by a capture or a promotion.
-- **Time and size.** All the tables up to 4 pieces take about 4 minutes with 768 threads, and 111 MB on the disk.
+- **Memory.** A table is solved one pawn pattern (ranks of the pawns) at a time. This takes 13 bytes for each position of the pattern, for each side to play, and 3 bytes for each position of the patterns reached by a capture or a promotion.
+- **Time and size.** All the tables up to 4 pieces take about 30 seconds with 768 threads, and 83 MB on the disk.
 
 ## Files
 
@@ -96,7 +96,7 @@ There are 3 files for each material, for instance `KRvKN.rmob`, `KRvKN.dto` and 
 |---|---|---|
 | `.rmob` | score of each position right after a reset | 12 MB |
 | `.dto` | distance of each position right after a reset | 32 MB |
-| `.xtra` | scores and distances which are different when there is already an accrual | 67 MB |
+| `.xtra` | scores and distances which are different when there is already an accrual | 39 MB |
 
 The `.rmob` files are enough to know the scores right after a reset, which is what a search needs most. They are compressed with pairs of symbols (Re-Pair), so that a single score can be read without decompressing a whole block. The two others are made of independent `.xz` blocks.
 
@@ -130,6 +130,7 @@ Without this field, the accrual is computed as if the position had just been rea
 | `tb` | pieces and pawn patterns, position indices, symmetries, order of the tables |
 | `tbgen` | the solver |
 | `tbxtra` | log of the extra data on disk while solving |
+| `tbthreads` | threads which are started once and used for all the work |
 | `tbcompress`, `tbpairs` | compressed files |
 | `tbresume` | resuming, and safe writing of files |
 | `uci` | commands |

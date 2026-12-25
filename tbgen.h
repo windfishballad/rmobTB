@@ -31,6 +31,33 @@ void processFile(TBFile* file);
 
 void generateTables(int cardinality, int resume);
 
+//Positions solved by a single thread during a pass
+
+typedef struct WorkChunk
+{
+	uint64_t firstIndex;
+	uint64_t nIndices;
+	uint64_t unset; //chunks without unset positions are skipped
+} WorkChunk;
+
+//A side to play of the pattern being solved
+
+typedef struct SideWork
+{
+	TBPattern* pattern;
+	TBPattern* otherSide;
+	WorkChunk* chunks;
+	uint64_t nChunks;
+	uint64_t unset; //after the last pass
+	uint64_t nLegal;
+	TBStats** stats; //of each thread
+	int8_t rmobThreshold;
+	uint16_t dtoThreshold;
+	int allPositions; //for the first pass, otherwise only marked positions are computed
+} SideWork;
+
+//What a thread works on: a chunk while solving, or its part of the pattern for the extra data
+
 typedef struct ThreadData
 {
 	uint64_t firstIndex;
@@ -40,15 +67,18 @@ typedef struct ThreadData
 	uint64_t updated;
 	TBPattern* pattern;
 	TBPattern* otherSide;
-	TBStats stats;
+	TBStats* stats;
 	int8_t rmobThreshold;
 	uint16_t dtoThreshold;
+	int allPositions; //for the first pass, otherwise only marked positions are computed
 	int8_t accrual;
 	struct XtraLog* xtraLog; //NULL if the extra data of this side is not saved
 	struct XtraChunk* xtraChunks; //parts of the log written by this thread
 	int nXtraChunks, maxXtraChunks;
+	int nWrittenChunks; //the next ones are still in xtraWords
+	uint32_t* xtraWords; //only written to the log once full, as threads have to wait for each other to write to the same file
+	uint32_t nXtraWords;
 	int xtraDone; //all the positions of the thread have their final value recorded in the extra data
-	int core;
 	int numaNode;
 
 } ThreadData;
@@ -106,13 +136,13 @@ typedef struct XtraHeader
 } XtraHeader;
 
 
-void initializePattern(ThreadData* data, TBPattern* pattern);
+void initializePattern(SideWork* side, ThreadData* data, TBPattern* pattern);
 
 void* threadInitializePattern(void* arg);
 
 void* threadUpdateRMob(void* arg);
 
-void updatePatternStatistics(ThreadData* data);
+void updatePatternStatistics(SideWork* side);
 
 void printFileStats(TBFile* file);
 
@@ -128,7 +158,7 @@ inline uint8_t encodeFromRmob(int8_t rMob)
 
 void printRmob(char* res, int8_t rMob);
 
-void processPattern(ThreadData* data[2]);
+void processPattern(SideWork sides[2], ThreadData* data[2]);
 
 void* threadUpdateMatesStalemates(void* arg);
 

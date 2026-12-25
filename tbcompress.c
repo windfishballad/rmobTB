@@ -23,6 +23,7 @@
 #include "board.h"
 #include "tb.h"
 #include "tbgen.h"
+#include "tbthreads.h"
 #include "tbcompress.h"
 #include "tbpairs.h"
 #include "tbresume.h"
@@ -72,7 +73,6 @@ typedef struct CompressJob //shared by all the threads
 typedef struct CompressThreadData
 {
 	CompressJob* job;
-	int core;
 	int numaNode;
 } CompressThreadData;
 
@@ -201,29 +201,116 @@ static void compressBuffer(const char* name, const uint8_t* raw, size_t rawSize,
 	*size = outSize;
 }
 
-//Extra data of n positions, given the number of entries of each and the entries themselves. Returns the number of entries
+//Entries of a block, both as they are and as differences with the value after a reset
 
-static uint64_t compressXtra(const char* name, const uint8_t* counts, uint64_t n, const uint32_t* entries, BlockOutput* output, int slot)
+typedef struct XtraEntries
+{
+	uint8_t* counts[2]; //alpha and beta, for each position
+	uint32_t* entries[2]; //for each mode
+	uint64_t nEntries, capacity;
+} XtraEntries;
+
+//Adds the entries of a position which are needed (see tbcompress.h). rmob and dto are the value after a reset
+
+static void addXtra(const char* name, XtraEntries* xtra, uint64_t position, const uint8_t* bytes, uint8_t count, int rmob, uint32_t dto)
+{
+	uint32_t entries[2 * XTRA_FIRST_ACCRUAL];
+	int fresh = abs(rmob), split = 1;
+
+	xtra->counts[0][position] = xtra->counts[1][position] = 0;
+
+	if(!count)
+	{
+		if(fresh <= XTRA_FIRST_ACCRUAL)
+			xtra->counts[0][position] = COMPRESSED_XTRA_INDEPENDENT;
+		return;
+	}
+
+	if(count > 2 * XTRA_FIRST_ACCRUAL)
+		fail(name, "too many entries in the extra data");
+
+	memcpy(entries, bytes, count * sizeof(uint32_t));
+
+	while((split < count) && ((entries[split] >> 24) < (entries[split - 1] >> 24))) //the beta entries start where the accrual goes up again
+		split++;
+
+	if(xtra->nEntries + count > xtra->capacity)
+	{
+		xtra->capacity *= 2;
+		for(int mode=0; mode<2; mode++)
+			if(!(xtra->entries[mode] = (uint32_t*) realloc(xtra->entries[mode], xtra->capacity * sizeof(uint32_t))))
+				fail(name, "out of memory");
+	}
+
+	for(int i=0; i<count; i++)
+	{
+		int beta = i >= split, first = !i || (i == split), last = (i == split - 1) || (i == count - 1);
+		int accrual = (int) (entries[i] >> 24), lowest = last ? 1 : (int) (entries[i+1] >> 24) + 1;
+		int tracks = (entries[i] & XTRA_TRACKS) != 0;
+		uint32_t encoded = (entries[i] >> 16) & 255, distance = entries[i] & 2047;
+
+		if((lowest < fresh) && (tracks || (encoded != encodeFromRmob((int8_t) rmob)) || (distance != dto)))
+			fail(name, "a value differs from the one after a reset for a lower accrual");
+
+		if((accrual < fresh) || (first && tracks))
+			continue;
+
+		uint32_t difference = tracks ? 0 : (((encoded - encodeFromRmob((int8_t) rmob)) & 255) << 16) | ((distance - dto) & 2047);
+
+		xtra->entries[COMPRESSED_XTRA_PLAIN][xtra->nEntries] = entries[i];
+		xtra->entries[COMPRESSED_XTRA_DIFFERENCES][xtra->nEntries] = (entries[i] & (0xff000000u | XTRA_TRACKS)) | difference;
+		xtra->nEntries++;
+		xtra->counts[beta][position]++;
+	}
+}
+
+//Compresses the entries of n positions, in the mode which takes less space. Returns the number of entries
+
+static uint64_t compressXtra(const char* name, const XtraEntries* xtra, uint64_t first, uint64_t n, uint64_t rank, BlockOutput* output, int slot)
 {
 	uint64_t nEntries = 0;
 
-	for(uint64_t i = 0; i < n; i++)
-		nEntries += counts[i];
+	for(uint64_t i = first; i < first + n; i++)
+		nEntries += xtra->counts[1][i] + (xtra->counts[0][i] == COMPRESSED_XTRA_INDEPENDENT ? 0 : xtra->counts[0][i]);
 
-	uint8_t* xtra = (uint8_t*) checkedMalloc(n + 4 * nEntries);
-	memcpy(xtra, counts, n);
+	size_t rawSize = 1 + 2 * n + 4 * nEntries;
+	uint8_t* raw = (uint8_t*) checkedMalloc(rawSize);
+	uint8_t* columns = raw + 1 + 2 * n;
 
-	for(uint64_t i = 0; i < nEntries; i++)
+	memcpy(raw + 1, xtra->counts[0] + first, n);
+	memcpy(raw + 1 + n, xtra->counts[1] + first, n);
+
+	for(int mode = 0; mode < (nEntries ? 2 : 1); mode++)
 	{
-		xtra[n + i] = (uint8_t) (entries[i] >> 24);
-		xtra[n + nEntries + i] = (uint8_t) (entries[i] >> 16);
-		xtra[n + 2 * nEntries + i] = (uint8_t) entries[i];
-		xtra[n + 3 * nEntries + i] = (uint8_t) (entries[i] >> 8);
+		const uint32_t* entries = xtra->entries[mode] + rank;
+		uint8_t* data;
+		size_t size;
+
+		raw[0] = (uint8_t) mode;
+
+		for(uint64_t i = 0; i < nEntries; i++)
+		{
+			columns[i] = (uint8_t) (entries[i] >> 24);
+			columns[nEntries + i] = (uint8_t) (entries[i] >> 16);
+			columns[2 * nEntries + i] = (uint8_t) entries[i];
+			columns[3 * nEntries + i] = (uint8_t) (entries[i] >> 8);
+		}
+
+		compressBuffer(name, raw, rawSize, &data, &size);
+
+		if(!mode || (size < output->size[slot]))
+		{
+			if(mode)
+				free(output->data[slot]);
+			output->data[slot] = data;
+			output->size[slot] = size;
+		}
+		else
+			free(data);
 	}
 
-	output->rawSize[slot] = n + 4 * nEntries;
-	compressBuffer(name, xtra, output->rawSize[slot], &(output->data[slot]), &(output->size[slot]));
-	free(xtra);
+	output->rawSize[slot] = rawSize;
+	free(raw);
 
 	return nEntries;
 }
@@ -236,10 +323,15 @@ static void compressBlock(CompressJob* job, uint64_t block, int numaNode, BlockO
 
 	uint8_t* rmob = job->rmob + (block - job->firstBlock) * COMPRESSED_BLOCK;
 	uint8_t* dto = (uint8_t*) checkedMalloc(2 * n);
-	uint8_t* counts = (uint8_t*) checkedMalloc(n);
-	uint64_t capacity = 4 * n + 256;
-	uint32_t* entries = (uint32_t*) checkedMalloc(capacity * sizeof(uint32_t));
-	uint64_t nEntries = 0;
+
+	XtraEntries xtra;
+	xtra.nEntries = 0;
+	xtra.capacity = 4 * n + 256; //always enough for a position once doubled
+	for(int i=0; i<2; i++)
+	{
+		xtra.counts[i] = (uint8_t*) checkedMalloc(n);
+		xtra.entries[i] = (uint32_t*) checkedMalloc(xtra.capacity * sizeof(uint32_t));
+	}
 
 	uint8_t lastRmob = encodeFromRmob(0);
 	uint16_t lastDto = 0;
@@ -247,7 +339,7 @@ static void compressBlock(CompressJob* job, uint64_t block, int numaNode, BlockO
 	for(uint64_t i = 0; i < n; i++)
 	{
 		Board b;
-		counts[i] = 0;
+		xtra.counts[0][i] = xtra.counts[1][i] = 0;
 
 		if(slowIndexToBoard(first + i, &b, file))
 		{
@@ -269,20 +361,8 @@ static void compressBlock(CompressJob* job, uint64_t block, int numaNode, BlockO
 			lastDto &= 2047;
 
 			const uint8_t* positionEntries = NULL;
-			counts[i] = findXtra(source, index, &positionEntries);
-
-			if(counts[i])
-			{
-				if(nEntries + counts[i] > capacity)
-				{
-					capacity *= 2;
-					entries = (uint32_t*) realloc(entries, capacity * sizeof(uint32_t));
-					if(!entries)
-						fail(file->pattern, "out of memory");
-				}
-				memcpy(entries + nEntries, positionEntries, counts[i] * sizeof(uint32_t));
-				nEntries += counts[i];
-			}
+			uint8_t count = findXtra(source, index, &positionEntries);
+			addXtra(pattern->pattern, &xtra, i, positionEntries, count, rMobFromEncode(lastRmob), lastDto);
 		}
 
 		//An illegal position repeats the last legal one
@@ -299,28 +379,20 @@ static void compressBlock(CompressJob* job, uint64_t block, int numaNode, BlockO
 	uint64_t rank = 0;
 
 	for(uint64_t i = 0; i < n; i += COMPRESSED_XTRA_BLOCK)
-		rank += compressXtra(file->pattern, counts + i, min(COMPRESSED_XTRA_BLOCK, n - i), entries + rank, output, (int) (COMPRESSED_XTRA + i / COMPRESSED_XTRA_BLOCK));
+		rank += compressXtra(file->pattern, &xtra, i, min(COMPRESSED_XTRA_BLOCK, n - i), rank, output, (int) (COMPRESSED_XTRA + i / COMPRESSED_XTRA_BLOCK));
 
 	free(dto);
-	free(counts);
-	free(entries);
-}
-
-static void pinToCore(int core)
-{
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(core, &cpuset);
-	pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &cpuset);
+	for(int i=0; i<2; i++)
+	{
+		free(xtra.counts[i]);
+		free(xtra.entries[i]);
+	}
 }
 
 static void* threadCompress(void* arg)
 {
 	CompressThreadData* data = (CompressThreadData*) arg;
 	CompressJob* job = data->job;
-
-	pinToCore(data->core);
 
 	uint64_t i;
 
@@ -337,8 +409,6 @@ static void* threadCompressRmob(void* arg)
 	CompressThreadData* data = (CompressThreadData*) arg;
 	CompressJob* job = data->job;
 	PairsMemory* memory = NULL;
-
-	pinToCore(data->core);
 
 	uint64_t i;
 
@@ -360,20 +430,6 @@ static void* threadCompressRmob(void* arg)
 
 	freePairsMemory(memory);
 	return NULL;
-}
-
-//Runs a function on nUsed threads, including this one
-
-static void runThreads(void* (*function)(void*), CompressThreadData* data, int nUsed)
-{
-	for(int i=1; i<nUsed; i++)
-		if(pthread_create(threads+i, NULL, function, (void*) (data+i)))
-			fail(data->job->file->pattern, "can't create thread");
-
-	function(data);
-
-	for(int i=1; i<nUsed; i++)
-		pthread_join(threads[i], NULL);
 }
 
 static void checkedWrite(const void* buffer, size_t size, FILE* file, const char* path)
@@ -426,7 +482,7 @@ void saveCompressed(TBFile* file)
 		CompressedHeader header;
 		memset(&header, 0, sizeof(CompressedHeader));
 		header.magic = COMPRESSED_MAGIC;
-		header.version = t == COMPRESSED_RMOB ? COMPRESSED_RMOB_VERSION : COMPRESSED_VERSION;
+		header.version = COMPRESSED_FORMAT(t);
 		header.type = (uint32_t) t;
 		header.blockPositions = blockPositions;
 		header.size[0] = file->size[0];
@@ -453,7 +509,6 @@ void saveCompressed(TBFile* file)
 	for(int i=0; i<nThreads; i++)
 	{
 		data[i].job = job;
-		data[i].core = cores[i];
 		data[i].numaNode = numaNodes[i];
 	}
 
@@ -465,8 +520,8 @@ void saveCompressed(TBFile* file)
 		job->nextRmobBlock = 0;
 		memset(job->outputs, 0, job->nBlocks * sizeof(BlockOutput));
 
-		runThreads(threadCompress, data, (int) min((uint64_t) nThreads, job->nBlocks));
-		runThreads(threadCompressRmob, data, (int) min((uint64_t) nThreads, (job->nBlocks + RMOB_BLOCKS - 1) / RMOB_BLOCKS));
+		runOnThreads(threadCompress, data, sizeof(CompressThreadData), (int) min((uint64_t) nThreads, job->nBlocks));
+		runOnThreads(threadCompressRmob, data, sizeof(CompressThreadData), (int) min((uint64_t) nThreads, (job->nBlocks + RMOB_BLOCKS - 1) / RMOB_BLOCKS));
 
 		for(uint64_t i=0; i < job->nBlocks; i++)
 			for(int o=0; o<(int) OUTPUTS; o++)

@@ -15,8 +15,16 @@
  * Blocks of .rmob files start at a multiple of 64 bytes (a cache line). Content of a block of n positions, once decompressed:
  *   .rmob : n bytes, encodeFromRmob(rmob)
  *   .dto  : n low bytes, then n high bytes
- *   .xtra : n bytes with the number of entries (alpha and beta together, 0 if path independent), then for the m entries of the block,
- *           in the order of the .xtraU file (see tbgen.h), m accrual bytes, m rmob bytes, m low bytes and m high bytes of the dto and flag
+ *   .xtra : a byte for the mode (below), n bytes with the number of alpha entries (COMPRESSED_XTRA_INDEPENDENT if the value is the one after a
+ *           reset whatever the accrual), n bytes with the number of beta entries, then for the m entries of the block, in the order of the
+ *           .xtraU file (see tbgen.h), m accrual bytes, m rmob bytes, m low bytes and m high bytes of the dto and flag
+ *
+ * Entries of the .xtra file are the ones of the .xtraU file, without the ones which can be found again:
+ *   - With an accrual lower than the score after a reset (in absolute value), the value is always the one after a reset. It is in the .rmob and
+ *     .dto files, and these entries are left out
+ *   - Otherwise, for accruals above the first entry, the value is the accrual itself
+ * In mode COMPRESSED_XTRA_DIFFERENCES, rmob and dto are differences with the ones after a reset, modulo 256 and 2048, except for entries with the
+ * XTRA_TRACKS flag. The mode of each block is the one which takes less space.
  *
  * Slow indices which are not a legal position (slowIndexToBoard returns 0) hold arbitrary values, chosen to compress well.
  */
@@ -31,6 +39,8 @@
 #define COMPRESSED_MAGIC 0x43425452u //"RTBC"
 #define COMPRESSED_VERSION 1u
 #define COMPRESSED_RMOB_VERSION 2u //version 1 had .xz streams
+#define COMPRESSED_XTRA_VERSION 2u //version 1 had all the entries
+#define COMPRESSED_FORMAT(type) (((type) == COMPRESSED_RMOB) ? COMPRESSED_RMOB_VERSION : ((type) == COMPRESSED_XTRA) ? COMPRESSED_XTRA_VERSION : COMPRESSED_VERSION)
 #define COMPRESSED_RMOB_BLOCK 2097152u //has to be a multiple of COMPRESSED_BLOCK
 #define COMPRESSED_RMOB_ALIGNMENT 64u
 #define COMPRESSED_BLOCK 65536u
@@ -39,6 +49,10 @@
 enum {
 	COMPRESSED_RMOB = 0, COMPRESSED_DTO = 1, COMPRESSED_XTRA = 2, COMPRESSED_TYPES = 3
 };
+
+#define COMPRESSED_XTRA_PLAIN 0
+#define COMPRESSED_XTRA_DIFFERENCES 1
+#define COMPRESSED_XTRA_INDEPENDENT 255
 
 typedef struct CompressedHeader
 {

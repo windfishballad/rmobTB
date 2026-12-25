@@ -29,6 +29,10 @@
 #include "tbcompress.h"
 #include "tbxtra.h"
 #include "tbresume.h"
+#include "tbthreads.h"
+
+#define CHUNKS_PER_THREAD 16 //more is a better balance between threads, but costs more in each pass
+#define MIN_CHUNK 256
 
 char rmobPath[1000];
 char dtoPath[1000];
@@ -42,8 +46,8 @@ void prepareFolders()
 
 
 	strcpy(rmobPath, "/mnt/ssd-0/rMob");
-	strcpy(dtoPath, "/mnt/hdd-0/dto");
-	strcpy(xtraPath, "/mnt/hdd-1/xtra");
+	strcpy(dtoPath, "/mnt/ssd-1/dto");
+	strcpy(xtraPath, "/mnt/ssd-1/xtra");
 	strcpy(tempRmobPath, "/mnt/ssd-1/tempRmob");
 	strcpy(tempDtoPath, "/mnt/ssd-1/tempDto");
 	strcpy(tempXtraPath, "/mnt/ssd-0/tempXtra");
@@ -151,15 +155,15 @@ static void setPosition(ThreadData* data, uint64_t i, int8_t rmob, uint16_t dto)
 	pattern->dtoBeta[i] = (uint16_t) ((pattern->dtoBeta[i] & ~2047u) | dto);
 
 	data->unset -= 1;
-	data->stats.positionsPerScore[score] += 1;
-	data->stats.positionsPerFullScore[score][dto] += 1;
+	data->stats->positionsPerScore[score] += 1;
+	data->stats->positionsPerFullScore[score][dto] += 1;
 
-	if(data->stats.longestPerScore[score] < dto)
+	if(data->stats->longestPerScore[score] < dto)
 	{
 		Board b;
 		indexToBoard(i, &b, pattern, 1);
-		data->stats.longestPerScore[score] = dto;
-		boardToFen(&b, 1, data->stats.longestFenPerScore[score]);
+		data->stats->longestPerScore[score] = dto;
+		boardToFen(&b, 1, data->stats->longestFenPerScore[score]);
 	}
 }
 
@@ -167,16 +171,10 @@ void* threadInitializePattern(void* arg)
 {
 	ThreadData* data = (ThreadData*) arg;
 
-	pthread_t me = pthread_self();
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(data->core, &cpuset);
-	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
-
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
 	{
 		data->pattern->dtoBeta[i]=0;
+		data->pattern->marks[i]=0;
 		Board b;
 		Move moves[256];
 		if(indexToBoard(i, &b, data->pattern, 0))
@@ -308,8 +306,8 @@ void* threadInitializePattern(void* arg)
 			{
 				data->pattern->accrual[i] = 128;
 				int8_t rMob = b.checkers ? -127 : -126;
-				data->stats.positionsPerScore[encodeFromRmob(rMob)]+=1;
-				data->stats.positionsPerFullScore[encodeFromRmob(rMob)][0]+=1;
+				data->stats->positionsPerScore[encodeFromRmob(rMob)]+=1;
+				data->stats->positionsPerFullScore[encodeFromRmob(rMob)][0]+=1;
 				data->pattern->rmobData[i] = rMob;
 				data->pattern->rmobBeta[i] = rMob;
 				data->pattern->dtoBeta[i] = 0;
@@ -332,12 +330,77 @@ void* threadInitializePattern(void* arg)
 	return NULL;
 }
 
-void initializePattern(ThreadData* data, TBPattern* pattern)
+typedef struct ChunkJob
 {
-	pattern->nLegal = 0;
+	SideWork* side;
+	void* (*work)(void*);
+	uint64_t next; //next chunk
+	uint64_t unset, updated, nLegal;
+} ChunkJob;
 
+static void workChunks(int thread, void* arg)
+{
+	ChunkJob* job = (ChunkJob*) arg;
+	SideWork* side = job->side;
+	uint64_t unset = 0, i;
+
+	if(!side->stats[thread] && !(side->stats[thread] = (TBStats*) calloc(1, sizeof(TBStats)))) //kept for all the patterns
+	{
+		fprintf(stderr, "Statistics: out of memory\n");
+		exit(EXIT_FAILURE);
+	}
+
+	ThreadData data;
+	memset(&data, 0, sizeof(ThreadData));
+	data.numaNode = numaNodes[thread];
+	data.pattern = side->pattern->copies[data.numaNode];
+	data.otherSide = side->otherSide;
+	data.stats = side->stats[thread];
+	data.rmobThreshold = side->rmobThreshold;
+	data.dtoThreshold = side->dtoThreshold;
+	data.allPositions = side->allPositions;
+
+	while((i = __atomic_fetch_add(&(job->next), 1, __ATOMIC_RELAXED)) < side->nChunks)
+	{
+		WorkChunk* chunk = side->chunks + i;
+		if(!chunk->unset)
+			continue;
+
+		data.firstIndex = chunk->firstIndex;
+		data.nIndices = chunk->nIndices;
+		data.unset = job->work == threadInitializePattern ? 0 : chunk->unset;
+		job->work(&data);
+		chunk->unset = data.unset;
+		unset += data.unset;
+	}
+
+	__atomic_fetch_add(&(job->unset), unset, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&(job->updated), data.updated, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&(job->nLegal), data.nLegal, __ATOMIC_RELAXED);
+}
+
+//Runs work on all the chunks of a side which still have unset positions, and waits for the end. The positions of a side only depend on the ones of
+//the other side, so the result is the same whatever the thread and the order. Returns how many positions were updated
+
+static uint64_t runOnChunks(SideWork* side, void* (*work)(void*))
+{
+	ChunkJob job;
+	memset(&job, 0, sizeof(ChunkJob));
+	job.side = side;
+	job.work = work;
+
+	runOnAllThreads(workChunks, &job);
+
+	side->unset = job.unset;
+	side->nLegal = job.nLegal;
+	return job.updated;
+}
+
+void initializePattern(SideWork* side, ThreadData* data, TBPattern* pattern)
+{
 	pattern->rmobData = (int8_t*) large_page_alloc(pattern->nIndex * sizeof(int8_t));
 	pattern->accrual = (uint8_t*) large_page_alloc(pattern->nIndex * sizeof(uint8_t));
+	pattern->marks = (uint8_t*) large_page_alloc(pattern->nIndex * sizeof(uint8_t));
 	pattern->dto = (uint16_t*) large_page_alloc(pattern->nIndex * sizeof(uint16_t));
 
 
@@ -355,6 +418,7 @@ void initializePattern(ThreadData* data, TBPattern* pattern)
 		{
 			pattern->copies[i]->rmobData = pattern->rmobData;
 			pattern->copies[i]->accrual = pattern->accrual;
+			pattern->copies[i]->marks = pattern->marks;
 			pattern->copies[i]->dto = pattern->dto;
 			pattern->copies[i]->dtoBeta = pattern->dtoBeta;
 			pattern->copies[i]->rmobBeta = pattern->rmobBeta;
@@ -366,61 +430,85 @@ void initializePattern(ThreadData* data, TBPattern* pattern)
 
 
 
+	//Parts of the extra data, each one is always made by the same thread
+
 	uint64_t indexPerThread = pattern->nIndex / ((uint64_t) nThreads);
 	uint64_t residual = pattern->nIndex % ((uint64_t) nThreads);
 
-	for(uint64_t i=0; i<residual;i++)
+	for(uint64_t i=0; i < (uint64_t) nThreads; i++)
 	{
-		(data+i)->nIndices = indexPerThread + 1;
-		(data+i)->firstIndex = i * (indexPerThread + 1);
+		(data+i)->nIndices = indexPerThread + (i < residual);
+		(data+i)->firstIndex = i * indexPerThread + min(i, residual);
 		(data+i)->pattern = pattern->copies[numaNodes[i]];
-		memset(&((data+i)->stats),0,sizeof(TBStats));
 	}
 
-	for(uint64_t i=residual; i < (uint64_t) nThreads; i++)
+	//Chunks of the solver, each one is taken by the first available thread
+
+	uint64_t chunkSize = pattern->nIndex / ((uint64_t) nThreads * CHUNKS_PER_THREAD) + 1;
+	chunkSize = max(chunkSize, (uint64_t) MIN_CHUNK);
+	chunkSize = (chunkSize + 63) / 64 * 64; //threads don't write to the same cache lines
+
+	side->pattern = pattern;
+	side->nChunks = (pattern->nIndex + chunkSize - 1) / chunkSize;
+	side->chunks = (WorkChunk*) calloc(side->nChunks, sizeof(WorkChunk));
+	if(!side->chunks)
 	{
-		(data+i)->nIndices = indexPerThread;
-		(data+i)->firstIndex = residual * (indexPerThread + 1) + (i - residual) * indexPerThread;
-		(data+i)->pattern = pattern->copies[numaNodes[i]];
-		memset(&((data+i)->stats),0,sizeof(TBStats));
+		fprintf(stderr, "%s: out of memory\n", pattern->pattern);
+		exit(EXIT_FAILURE);
 	}
 
-	for(int i=1; i<nThreads; i++)
+	for(uint64_t i=0; i < side->nChunks; i++)
 	{
-		pthread_create(threads+i, NULL, threadInitializePattern, (void*) (data+i));
+		side->chunks[i].firstIndex = i * chunkSize;
+		side->chunks[i].nIndices = min(chunkSize, pattern->nIndex - i * chunkSize);
+		side->chunks[i].unset = 1; //has to be visited. It is counted from 0 in threadInitializePattern
 	}
 
-	threadInitializePattern(data);
-
-	for(int i=1; i<nThreads; i++)
-	{
-		pthread_join(threads[i], NULL);
-	}
+	runOnChunks(side, threadInitializePattern);
+	pattern->nLegal = side->nLegal;
 }
 
-void updatePatternStatistics(ThreadData* data)
+typedef struct StatisticsJob
 {
-	for(int j=0; j < nThreads; j++)
-	{
-		data->pattern->nLegal += (data+j)->nLegal;
+	TBStats* total;
+	TBStats** stats; //of each thread
+	int nextScore;
+} StatisticsJob;
 
-		for(int i=1; i<256;i++)
+//Each score is added by a single thread. The statistics of the threads are cleared for the next pattern
+
+static void workStatistics(int thread, void* arg)
+{
+	(void) thread;
+	StatisticsJob* job = (StatisticsJob*) arg;
+	int i;
+
+	while((i = __atomic_fetch_add(&(job->nextScore), 1, __ATOMIC_RELAXED)) < 256)
+		for(int j=0; j < nThreads; j++)
 		{
-			data->pattern->stats->positionsPerScore[i] += (data+j)->stats.positionsPerScore[i];
+			TBStats* stats = job->stats[j];
+			if(!stats || !stats->positionsPerScore[i])
+				continue;
+
+			job->total->positionsPerScore[i] += stats->positionsPerScore[i];
 			for(int k=0; k<2048; k++)
-				data->pattern->stats->positionsPerFullScore[i][k] += (data+j)->stats.positionsPerFullScore[i][k];
-			if((data+j)->stats.longestPerScore[i] > data->pattern->stats->longestPerScore[i])
+				job->total->positionsPerFullScore[i][k] += stats->positionsPerFullScore[i][k];
+			if(stats->longestPerScore[i] > job->total->longestPerScore[i])
 			{
-				data->pattern->stats->longestPerScore[i] = (data+j)->stats.longestPerScore[i];
-				strcpy(data->pattern->stats->longestFenPerScore[i], (data+j)->stats.longestFenPerScore[i]);
+				job->total->longestPerScore[i] = stats->longestPerScore[i];
+				strcpy(job->total->longestFenPerScore[i], stats->longestFenPerScore[i]);
 			}
+
+			stats->positionsPerScore[i] = 0;
+			memset(stats->positionsPerFullScore[i], 0, sizeof(stats->positionsPerFullScore[i]));
+			stats->longestPerScore[i] = 0;
 		}
-		if((data+j)->stats.maxStatus > data->pattern->stats->maxStatus)
-		{
-			data->pattern->stats->maxStatus = (data+j)->stats.maxStatus;
-			strcpy(data->pattern->stats->maxStatusFen, (data+j)->stats.maxStatusFen);
-		}
-	}
+}
+
+void updatePatternStatistics(SideWork* side)
+{
+	StatisticsJob job = {side->pattern->stats, side->stats, 0};
+	runOnAllThreads(workStatistics, &job);
 }
 
 void printFileStats(TBFile* file)
@@ -549,14 +637,20 @@ void processFile(TBFile* file)
 			continue;
 		}
 
+		static TBStats** threadStats[2];
 		ThreadData* data[2]; //White to play and black to play
+		SideWork sides[2];
+		memset(sides, 0, sizeof(sides));
 
 		for(int j=0; j<2; j++)
 		{
+			if(!threadStats[j])
+				threadStats[j] = (TBStats**) calloc(nThreads, sizeof(TBStats*));
+			sides[j].stats = threadStats[j];
+
 			data[j] = (ThreadData*) calloc(nThreads, sizeof(ThreadData));
 			for(int k=0; k<nThreads; k++)
 			{
-				(data[j]+k)->core = cores[k];
 				(data[j]+k)->numaNode = numaNodes[k];
 			}
 		}
@@ -574,16 +668,13 @@ void processFile(TBFile* file)
 		for(int j=0; j < 2; j++)
 		{
 			loadDependencies(patterns[j]);
-			initializePattern(data[j], patterns[j]);
+			initializePattern(sides+j, data[j], patterns[j]);
 			freeDependencies(patterns[j]);
 		}
 
 		for(int j=0; j<2; j++)
 		{
-			for(int k=0; k<nThreads; k++)
-			{
-				(data[j]+k)->otherSide = data[1-j]->pattern;
-			}
+			sides[j].otherSide = patterns[1-j];
 
 			//If the file is symmetric, only one side is saved
 
@@ -595,13 +686,13 @@ void processFile(TBFile* file)
 
 		//Compute the tablebase
 
-		processPattern(data);
+		processPattern(sides, data);
 
 
 		//Update the pattern statistics
 
-		for(int j=0; j<step; j++)
-			updatePatternStatistics(data[j]);
+		for(int j=0; j<2; j++)
+			updatePatternStatistics(sides+j);
 
 
 
@@ -644,13 +735,18 @@ void processFile(TBFile* file)
 		for(int j=0; j<2; j++)
 		{
 			free(patterns[j]->accrual);
+			free(patterns[j]->marks);
 			free(patterns[j]->stats);
 			for(int k=0; k<nThreads; k++)
+			{
 				free((data[j]+k)->xtraChunks);
+				free((data[j]+k)->xtraWords);
+			}
 			closeXtraLog(data[j]->xtraLog);
 			free(patterns[j]->rmobData);
 			free(patterns[j]->dto);
 			free(data[j]);
+			free(sides[j].chunks);
 			free(patterns[j]->dtoBeta);
 			free(patterns[j]->rmobBeta);
 			free(patterns[j]->resetRmob);
@@ -730,6 +826,95 @@ void printRmob(char* res, int8_t rMob)
 	}
 }
 
+/*
+ * Marks. The value of a position only depends on the ones after its moves. So after a first pass over all the unset positions, a position is only
+ * computed again if one of these has changed: when a position changes, the ones which can reach it are marked, by playing the pieces of the other
+ * side backwards. Resets don't need it, as their values are known before solving. A side is never marked while it is being computed.
+ *   0               nothing to do
+ *   1 to MARK_LAST  the value is known, but is only set once dtoThreshold gets there
+ *   MARK_CHANGED    to be computed in the next pass
+ */
+
+#define MARK_LAST 254
+#define MARK_CHANGED 255
+
+//Marks the positions of the other side from which a move leads to b. Moves with captures or pawns are resets
+
+static void markPrevious(const Board* b, TBPattern* previous)
+{
+	MovegenData* movegen = previous->movegenData;
+	int mover = 1 - b->us;
+	uint64_t occupancy = b->allPieces[0] | b->allPieces[1];
+
+	Board p = *b;
+	p.us = mover;
+
+	for(int piece=0; piece<6; piece++)
+	{
+		if(piece == 1)
+			continue;
+
+		uint64_t pieces = b->pieces[piece][mover];
+
+		while(pieces)
+		{
+			int to = pop_lsb(&pieces);
+			uint64_t from = 0;
+
+			if(piece == 0)
+				from = movegen->kingAttacks[to];
+			if(piece == 2)
+				from = movegen->knightAttacks[to];
+			if((piece == 3) || (piece == 5))
+				from |= movegen->bishopAttacks[to][pext(occupancy, movegen->bishopMasks[to])];
+			if((piece == 4) || (piece == 5))
+				from |= movegen->rookAttacks[to][pext(occupancy, movegen->rookMasks[to])];
+
+			from &= ~occupancy;
+
+			while(from)
+			{
+				uint64_t change = squareToSquareBB(to) | squareToSquareBB(pop_lsb(&from));
+				p.pieces[piece][mover] = b->pieces[piece][mover] ^ change;
+				p.allPieces[mover] = b->allPieces[mover] ^ change;
+
+				if(checkers(&p, b->us, movegen)) //the side which has just moved can't be in check, nor next to the other king
+					continue;
+
+				uint64_t index = previous->pawnful ? boardToIndexPawnful(&p, previous, boardToIndex) : boardToIndexPawnless(&p, previous, boardToIndex);
+				__atomic_store_n(previous->marks + index, MARK_CHANGED, __ATOMIC_RELAXED);
+			}
+
+			p.pieces[piece][mover] = b->pieces[piece][mover];
+			p.allPieces[mover] = b->allPieces[mover];
+		}
+	}
+}
+
+//First marked position from i, or end if there is none
+
+static inline uint64_t nextMark(const uint8_t* marks, uint64_t i, uint64_t end)
+{
+	while(i < end)
+	{
+		uint64_t eight;
+		if(i + 8 <= end)
+		{
+			memcpy(&eight, marks + i, sizeof(uint64_t));
+			if(!eight)
+			{
+				i += 8;
+				continue;
+			}
+			return i + (uint64_t) ctz(eight) / 8;
+		}
+		if(marks[i])
+			return i;
+		i++;
+	}
+	return end;
+}
+
 //Sets the positions where a side can force the score rmobThreshold whatever the accrual (lower than it), with a distance up to dtoThreshold.
 //A position whose moves all have a final value but which is not in this case remains unset: the preferred distance depends on the accrual
 
@@ -738,18 +923,28 @@ void* threadUpdateMatesStalemates(void* arg)
 
 	ThreadData* data = (ThreadData*) arg;
 
-	pthread_t me = pthread_self();
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(data->core, &cpuset);
-	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
-
 	TBPattern* pattern = data->pattern;
 	TBPattern* other = data->otherSide->copies[data->numaNode];
 
-	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
+	uint64_t end = data->firstIndex + data->nIndices;
+
+	for(uint64_t i = data->firstIndex; i < end; i++)
 	{
+		if(!data->allPositions)
+		{
+			i = nextMark(pattern->marks, i, end);
+			if(i == end)
+				break;
+
+			if((pattern->marks[i] != MARK_CHANGED) && (pattern->marks[i] > data->dtoThreshold))
+			{
+				data->updated += 1; //there may be something shorter, we need to keep iterating
+				continue;
+			}
+		}
+
+		pattern->marks[i] = 0;
+
 		if(pattern->accrual[i] & 128) //Position set or illegal
 			continue;
 
@@ -791,12 +986,18 @@ void* threadUpdateMatesStalemates(void* arg)
 		{
 			data->updated += 1; //if there may be something shorter, we need to keep iterating
 			if(dto <= data->dtoThreshold)
+			{
 				setPosition(data, i, (int8_t) rmob, (uint16_t) dto);
+				markPrevious(&b, other);
+			}
+			else
+				pattern->marks[i] = (uint8_t) min_int(dto, MARK_LAST);
 		}
 		else if(!unknownOutcomes && (rmob <= - data->rmobThreshold))
 		{
 			data->updated += 1;
 			setPosition(data, i, (int8_t) rmob, (uint16_t) dto);
+			markPrevious(&b, other);
 		}
 	}
 
@@ -812,19 +1013,23 @@ void* threadUpdateRMob(void* arg)
 
 	ThreadData* data = (ThreadData*) arg;
 
-	pthread_t me = pthread_self();
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(data->core, &cpuset);
-	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
-
 	TBPattern* pattern = data->pattern;
 	TBPattern* other = data->otherSide->copies[data->numaNode];
 	int threshold = data->rmobThreshold;
 
-	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
+	uint64_t end = data->firstIndex + data->nIndices;
+
+	for(uint64_t i = data->firstIndex; i < end; i++)
 	{
+		if(!data->allPositions)
+		{
+			i = nextMark(pattern->marks, i, end);
+			if(i == end)
+				break;
+		}
+
+		pattern->marks[i] = 0;
+
 		if(pattern->accrual[i] & 128) //Position set or illegal
 			continue;
 
@@ -889,6 +1094,7 @@ void* threadUpdateRMob(void* arg)
 			pattern->dto[i] = (uint16_t) ((pattern->dto[i] & ~2047u) | alphaDto);
 			pattern->rmobBeta[i] = (int8_t) beta;
 			pattern->dtoBeta[i] = (uint16_t) ((pattern->dtoBeta[i] & ~2047u) | betaDto);
+			markPrevious(&b, other);
 		}
 	}
 
@@ -898,13 +1104,6 @@ void* threadUpdateRMob(void* arg)
 void* threadSet(void* arg)
 {
 	ThreadData* data = (ThreadData*) arg;
-
-	pthread_t me = pthread_self();
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(data->core, &cpuset);
-	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
 
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
 		if(!(data->pattern->accrual[i] & 128)) // position is unset
@@ -916,13 +1115,6 @@ void* threadSet(void* arg)
 void* threadSet2(void* arg)
 {
 	ThreadData* data = (ThreadData*) arg;
-
-	pthread_t me = pthread_self();
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(data->core, &cpuset);
-	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
 
 	for(uint64_t i = data->firstIndex; i < data->firstIndex+data->nIndices; i++)
 		if(data->pattern->accrual[i] == data->rmobThreshold) // position is unset and its accrual is at threshold
@@ -937,13 +1129,6 @@ void* threadSet2(void* arg)
 void* threadSetAlphaBeta(void* arg)
 {
 	ThreadData* data = (ThreadData*) arg;
-
-	pthread_t me = pthread_self();
-	cpu_set_t cpuset;
-
-	CPU_ZERO(&cpuset);
-	CPU_SET(data->core, &cpuset);
-	pthread_setaffinity_np(me, sizeof(cpu_set_t), &cpuset);
 
 	TBPattern* pattern = data->pattern;
 	int first = data->rmobThreshold == XTRA_FIRST_ACCRUAL;
@@ -974,85 +1159,39 @@ void* threadSetAlphaBeta(void* arg)
 	return NULL;
 }
 
-//Runs work on all the threads which still have unset positions, and waits for them.
-//Threads update unset while they run, so which ones were started has to be remembered to join all of them
-
-static void runUnsetThreads(ThreadData* data, void* (*work)(void*))
+static uint64_t runOnBothSides(SideWork sides[2], void* (*work)(void*))
 {
-	uint8_t started[2048]; //same limit as cores and numaNodes
-
-	for(int i=1; i<nThreads; i++)
-	{
-		started[i] = 0;
-		if((data+i)->unset)
-		{
-			started[i] = !pthread_create(threads+i, NULL, work, (void*) (data+i));
-			if(!started[i]) //no thread available, do the work here
-				work((void*) (data+i));
-		}
-	}
-
-	if(data->unset)
-		work((void*) data);
-
-	for(int i=1; i<nThreads; i++)
-		if(started[i])
-			pthread_join(threads[i], NULL);
+	uint64_t updated = runOnChunks(sides, work);
+	return updated + runOnChunks(sides+1, work);
 }
 
-void processPattern(ThreadData* data[2])
+//Repeats passes until nothing changes, the first one over all the unset positions and the next ones over the marked ones
+
+static void repeatPasses(SideWork sides[2], void* (*work)(void*))
+{
+	sides[0].dtoThreshold = sides[1].dtoThreshold = 1;
+	sides[0].allPositions = sides[1].allPositions = 1;
+
+	while(runOnBothSides(sides, work))
+	{
+		sides[0].allPositions = sides[1].allPositions = 0;
+		sides[0].dtoThreshold++;
+		sides[1].dtoThreshold++;
+	}
+}
+
+void processPattern(SideWork sides[2], ThreadData* data[2])
 {
 
 	//Mates and Stalemates - simpler because path independent
 
-
-
 	for(int8_t rMobThreshold = 127; rMobThreshold > 125; rMobThreshold--)
-
 	{
-		int nUpdated = 1;
-
-		uint16_t dtoThreshold=1;
-
-		for(int i=0; i<nThreads; i++)
-		{
-			for(int j=0; j<2; j++)
-				(data[j]+i)->rmobThreshold = rMobThreshold;
-		}
-
-
-
-		while(nUpdated)
-		{
-			nUpdated=0;
-			for(int j=0; j<2; j++)
-			{
-				for(int i=0; i<nThreads; i++)
-				{
-						(data[j]+i)->updated = 0;
-						(data[j]+i)->dtoThreshold = dtoThreshold;
-				}
-
-				runUnsetThreads(data[j], threadUpdateMatesStalemates);
-
-				for(int i=0; i<nThreads;i++)
-					 nUpdated+=(data[j]+i)->updated;
-			}
-			dtoThreshold++;
-		}
+		sides[0].rmobThreshold = sides[1].rmobThreshold = rMobThreshold;
+		repeatPasses(sides, threadUpdateMatesStalemates);
 	}
 
-	int nUnset=0;
-
-	for(int j=0; j<2; j++)
-	{
-		for(int i=0; i<nThreads; i++)
-		{
-			nUnset += (data[j]+i)->unset;
-		}
-	}
-
-	if(!nUnset)
+	if(!(sides[0].unset + sides[1].unset))
 		return;
 
 	//Other reset mobilities
@@ -1060,136 +1199,42 @@ void processPattern(ThreadData* data[2])
 	//Everything that is not mate/stalemate and that has legal non-resets is potentially path dependent (value depends on what accrual happened before), so we allocate some extra data to
 	//keep track of this
 
-	for(int j=0; j<2; j++)
-	{
-		runUnsetThreads(data[j], threadAllocateXtraData);
-	}
+	runOnBothSides(sides, threadAllocateXtraData);
 
-	for(int8_t rMobThreshold = 125; (rMobThreshold >0) && nUnset; rMobThreshold--)
+	for(int8_t rMobThreshold = 125; (rMobThreshold >0) && (sides[0].unset + sides[1].unset); rMobThreshold--)
 	{
 		//First we set values for all positions assuming reached with -GX (alpha side) GX (beta side) accrual.
 
-		for(int j=0; j<2; j++)
-		{
-			for(int i=0; i<nThreads; i++)
-			{
-				(data[j]+i)->rmobThreshold = rMobThreshold;
-			}
-		}
+		sides[0].rmobThreshold = sides[1].rmobThreshold = rMobThreshold;
 
-		for(int j=0; j<2; j++)
-		{
-			runUnsetThreads(data[j], threadSetAlphaBeta);
+		runOnBothSides(sides, threadSetAlphaBeta);
 
-		}
-
-
-
-		int nUpdated=1;
-
-		uint16_t dtoThreshold=1;
-
-		while(nUpdated)
-		{
-			nUpdated=0;
-			//printf("Loop 1 : rMobThreshold %d ; dtoThreshold %d\n", rMobThreshold, dtoThreshold);
-
-			for(int j=0; j<2; j++)
-			{
-				for(int i=0; i<nThreads; i++)
-				{
-						(data[j]+i)->updated = 0;
-						(data[j]+i)->dtoThreshold = dtoThreshold;
-				}
-
-				runUnsetThreads(data[j], threadUpdateRMob);
-
-				for(int i=0; i<nThreads;i++)
-					 nUpdated+=(data[j]+i)->updated;
-			}
-			dtoThreshold++;
-		}
-
+		repeatPasses(sides, threadUpdateRMob);
 
 		//We store what's needed as extradata to be able to recover status of positions in unnatural accrual.
 		//This has to be done now, as the alphas and betas at this accrual are overwritten below
 
 		recordXtraData(data, rMobThreshold);
 
-
 		//Now for those whose natual accrual is -GX, it does not go further - the position is set at this point
 
-		for(int j=0; j<2; j++)
-		{
-			runUnsetThreads(data[j], threadSet2);
-		}
-
-
+		runOnBothSides(sides, threadSet2);
 
 		//Now we can also complete all the unconditionals GX in N moves / -GX in N moves
 
-		nUpdated = 1;
-
-		dtoThreshold=1;
-
-
-		while(nUpdated)
-		{
-			nUpdated=0;
-
-			//printf("Loop 2: rMobThreshold %d ; dtoThreshold %d\n", rMobThreshold, dtoThreshold);
-
-			for(int j=0; j<2; j++)
-			{
-				for(int i=0; i<nThreads; i++)
-				{
-						(data[j]+i)->updated = 0;
-						(data[j]+i)->dtoThreshold = dtoThreshold;
-				}
-
-				runUnsetThreads(data[j], threadUpdateMatesStalemates);
-
-				for(int i=0; i<nThreads;i++)
-					 nUpdated+=(data[j]+i)->updated;
-			}
-			dtoThreshold++;
-		}
-
-
-		nUnset = 0;
-
-		for(int j=0; j<2; j++)
-		{
-			for(int i=0; i<nThreads; i++)
-			{
-				nUnset += (data[j]+i)->unset;
-			}
-		}
+		repeatPasses(sides, threadUpdateMatesStalemates);
 
 		//Everything is set: the final values hold for all lower accruals. Otherwise the next iteration records them
 
-		if(!nUnset && (rMobThreshold > 1))
+		if(!(sides[0].unset + sides[1].unset) && (rMobThreshold > 1))
 			recordXtraData(data, rMobThreshold - 1);
-
 	}
 
 	//Anything unset has rmob > the maximum rmob we considered in the above loop, it is a "real draw"
 
-	if(!nUnset)
-		return;
-
-
-	for(int j=0; j<2; j++)
-	{
-		for(int i=0; i<nThreads; i++)
-		{
-			(data[j]+i)->rmobThreshold = 0;
-			(data[j]+i)->dtoThreshold = 0;
-		}
-		runUnsetThreads(data[j], threadSet);
-	}
-
-
+	sides[0].rmobThreshold = sides[1].rmobThreshold = 0;
+	sides[0].dtoThreshold = sides[1].dtoThreshold = 0;
+	runOnBothSides(sides, threadSet);
 }
 
 
