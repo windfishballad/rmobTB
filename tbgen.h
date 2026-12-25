@@ -19,7 +19,7 @@
 extern char rmobPath[1000];
 extern char dtoPath[1000];
 extern char xtraPath[1000];
-extern char tempDtoPath[1000];
+extern char tempRmobPath[1000];
 extern char tempDtoPath[1000];
 extern char tempXtraPath[1000];
 
@@ -40,7 +40,10 @@ typedef struct ThreadData
 	int8_t rmobThreshold;
 	uint16_t dtoThreshold;
 	int8_t accrual;
-	uint64_t xtraDataSize;
+	struct XtraLog* xtraLog; //NULL if the extra data of this side is not saved
+	struct XtraChunk* xtraChunks; //parts of the log written by this thread
+	int nXtraChunks, maxXtraChunks;
+	int xtraDone; //all the positions of the thread have their final value recorded in the extra data
 	int core;
 	int numaNode;
 
@@ -54,17 +57,54 @@ typedef struct ThreadWriteData
 	uint64_t size;
 } ThreadWriteData;
 
-#endif /* TBGEN_H_ */
+/*
+ * Extra data: value of a path dependent position when it is reached with an accrual tighter than its natural one.
+ *
+ * Each position has two lists of uint32_t entries, by decreasing accrual, stored alpha entries first, then beta entries:
+ *   alpha side: value when the side to play has already conceded -accrual
+ *   beta side : value when the side to play has already secured +accrual
+ *
+ * An entry applies from its accrual down to the accrual of the next entry (excluded), the last one down to 1.
+ *   bits 24-31: accrual (1 to 125)
+ *   bits 16-23: rmob (encodeFromRmob)
+ *   bit  15   : XTRA_TRACKS, the value is the accrual itself (-accrual for alpha, +accrual for beta), in 0 moves
+ *   bits 0-10 : dto
+ *
+ * Both lists start at accrual 125 and have strictly decreasing accruals, so the beta list starts where the accrual goes up again.
+ * While solving, values which change are written to a log on disk (see tbxtra.h). Only flags are kept in memory: bit 11 of dto and of dtoBeta if alpha
+ * and beta may have changed since they were last written, and bit 15 of dtoBeta if the position has extra data. If not, the value is path independent.
+ */
+
+#define XTRA_TRACKS 32768u
+#define XTRA_CHANGED 2048u
+#define XTRA_PRESENT 32768u
+#define XTRA_FIRST_ACCRUAL 125
+
+/*
+ * .xtraU file:
+ *   XtraHeader
+ *   uint64_t blockOffset[nBlocks]  rank of the first entry of each block of XTRA_BLOCK positions
+ *   uint8_t  counts[nIndex]        number of entries, alpha and beta together
+ *   uint32_t entries[nEntries]
+ * nBlocks is nIndex / XTRA_BLOCK rounded up. If nEntries is 0, only the header is written.
+ */
+
+#define XTRA_MAGIC 0x41525458u //"XTRA"
+#define XTRA_VERSION 1u
+#define XTRA_BLOCK 64u
+
+typedef struct XtraHeader
+{
+	uint32_t magic;
+	uint32_t version;
+	uint64_t nIndex;
+	uint64_t nEntries;
+} XtraHeader;
+
 
 void initializePattern(ThreadData* data, TBPattern* pattern);
 
 void* threadInitializePattern(void* arg);
-
-void freeXtraData(ThreadData* data);
-
-void* threadAllocateXtraData(void* arg);
-
-void* threadFreeXtraData(void* arg);
 
 void* threadUpdateRMob(void* arg);
 
@@ -94,21 +134,18 @@ void* threadSet2(void* arg);
 
 void* threadSetAlphaBeta(void* arg);
 
-void saveUncompressed(TBPattern* pattern); //behavior = 0 saves everything, behavior = 1 only saves xtraData (assumes rmobData/dto kepts in RAM)
+void saveUncompressed(TBPattern* pattern); //scores and distances
 
 void* threadSaveUncompressed(void* arg);
 
 void* threadReadUncompressed(void* arg);
 
-void saveCompressed(TBFile* file);
-
 void loadDependencies(TBPattern* pattern);
 
 void freeDependencies(TBPattern* pattern);
-
-void* threadAllocateXtraData(void* arg);
 
 void* threadUpdateRmob(void* arg);
 
 void* threadSetRmob(void* arg);
 
+#endif /* TBGEN_H_ */
