@@ -50,22 +50,27 @@ This needs Linux, clang 18 and a processor with AVX2 and BMI2. BMI2 is slow on A
 
 ### Folders
 
-The folders are set in `prepareFolders()`, in `tbgen.c`. **Change them before building.** They are created if they don't exist, but the folder containing them has to be there.
+The folders are given when starting the program. Those which are left out keep their default:
 
-| Variable | Default | Content |
+    ./rmobTB --rmob /data/rMob --dto /data/dto --xtra /data/xtra --temp /fast/temp
+
+| Option | Default | Content |
 |---|---|---|
-| `rmobPath` | `/mnt/ssd-0/rMob` | `.rmob` files |
-| `dtoPath` | `/mnt/ssd-1/dto` | `.dto` files |
-| `xtraPath` | `/mnt/ssd-1/xtra` | `.xtra` files |
-| `tempRmobPath` | `/mnt/ssd-1/tempRmob` | uncompressed scores |
-| `tempDtoPath` | `/mnt/ssd-1/tempDto` | uncompressed distances |
-| `tempXtraPath` | `/mnt/ssd-0/tempXtra` | uncompressed extra data, and the logs written while solving |
+| `--rmob` | `/mnt/ssd-0/rMob` | `.rmob` files |
+| `--dto` | `/mnt/ssd-1/dto` | `.dto` files |
+| `--xtra` | `/mnt/ssd-1/xtra` | `.xtra` files |
+| `--temp-rmob` | `/mnt/ssd-1/tempRmob` | uncompressed scores |
+| `--temp-dto` | `/mnt/ssd-1/tempDto` | uncompressed distances |
+| `--temp-xtra` | `/mnt/ssd-0/tempXtra` | uncompressed extra data, and the logs written while solving |
+| `--temp` | | the three temporary folders at once |
+
+They are created if they don't exist, but the folder containing them has to be there. The program prints the folders it uses, and stops if it can't write in one of them. **Use the same options with `resume` as with `generate`.** The defaults are at the beginning of `tbgen.c`.
 
 The temporary folders should be on fast disks. Their files are deleted once no other table needs them.
 
 ## Generating
 
-Start `./rmobTB` and type:
+Start `./rmobTB`, with the folders if needed, and type:
 
 | Command | Effect |
 |---|---|

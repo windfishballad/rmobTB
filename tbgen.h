@@ -23,7 +23,7 @@ extern char tempRmobPath[1000];
 extern char tempDtoPath[1000];
 extern char tempXtraPath[1000];
 
-void prepareFolders();
+int prepareFolders(void);
 
 void processFile(TBFile* file);
 

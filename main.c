@@ -23,7 +23,73 @@
 #include "tb.h"
 #include "tbgen.h"
 
+static void usage(const char* name)
+{
+	printf("Usage: %s [options]\n\n"
+			"Folders of the tables:\n"
+			"  --rmob FOLDER        scores (default: %s)\n"
+			"  --dto FOLDER         distances (default: %s)\n"
+			"  --xtra FOLDER        extra data (default: %s)\n\n"
+			"Temporary folders, which should be on fast disks:\n"
+			"  --temp FOLDER        the three of them\n"
+			"  --temp-rmob FOLDER   uncompressed scores (default: %s)\n"
+			"  --temp-dto FOLDER    uncompressed distances (default: %s)\n"
+			"  --temp-xtra FOLDER   uncompressed extra data, and the logs written while solving (default: %s)\n\n"
+			"Then type: generate N, resume N, or quit\n", name, rmobPath, dtoPath, xtraPath, tempRmobPath, tempDtoPath, tempXtraPath);
+}
+
+//Returns 0 if the options are not valid. If a folder is given several times, the last one is used
+
+static int readOptions(int argc, char** argv)
+{
+	const struct {const char* name; char* paths[3];} options[7] = {{"--rmob", {rmobPath}}, {"--dto", {dtoPath}}, {"--xtra", {xtraPath}},
+			{"--temp", {tempRmobPath, tempDtoPath, tempXtraPath}}, {"--temp-rmob", {tempRmobPath}}, {"--temp-dto", {tempDtoPath}}, {"--temp-xtra", {tempXtraPath}}};
+
+	for(int i=1; i<argc; i+=2)
+	{
+		int found = 0;
+		while((found < 7) && strcmp(argv[i], options[found].name))
+			found++;
+
+		if(found == 7)
+		{
+			fprintf(stderr, "Unknown option: %s\n", argv[i]);
+			return 0;
+		}
+		if((i + 1 == argc) || !argv[i+1][0] || !strncmp(argv[i+1], "--", 2))
+		{
+			fprintf(stderr, "%s needs a folder\n", argv[i]);
+			return 0;
+		}
+		if(strlen(argv[i+1]) >= sizeof(rmobPath))
+		{
+			fprintf(stderr, "The folder given with %s is too long\n", argv[i]);
+			return 0;
+		}
+
+		for(int j=0; (j < 3) && options[found].paths[j]; j++)
+			strcpy(options[found].paths[j], argv[i+1]);
+	}
+
+	return 1;
+}
+
 int main(int argc, char** argv) {
+
+	if((argc == 2) && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h")))
+	{
+		usage(argv[0]);
+		return 0;
+	}
+
+	if(!readOptions(argc, argv))
+	{
+		fprintf(stderr, "See %s --help\n", argv[0]);
+		return 1;
+	}
+
+	if(!prepareFolders())
+		return 1;
 
 	//Prepare threads and affinity
 	memset(activeNumaNodes, 0, 32 * sizeof(int));
@@ -180,8 +246,6 @@ int main(int argc, char** argv) {
 		}
 	}
 
-
-	prepareFolders();
 
 	printf("Initialization complete\n");
 

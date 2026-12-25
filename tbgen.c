@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sched.h>
+#include <unistd.h>
 #include <sys/mman.h>
 
 #include "board.h"
@@ -34,56 +35,48 @@
 #define CHUNKS_PER_THREAD 16 //more is a better balance between threads, but costs more in each pass
 #define MIN_CHUNK 256
 
-char rmobPath[1000];
-char dtoPath[1000];
-char xtraPath[1000];
-char tempRmobPath[1000];
-char tempDtoPath[1000];
-char tempXtraPath[1000];
+//Folders, which can be changed with the options of the command line (see main.c). The last three are temporary
 
-void prepareFolders()
+char rmobPath[1000] = "/mnt/ssd-0/rMob";
+char dtoPath[1000] = "/mnt/ssd-1/dto";
+char xtraPath[1000] = "/mnt/ssd-1/xtra";
+char tempRmobPath[1000] = "/mnt/ssd-1/tempRmob";
+char tempDtoPath[1000] = "/mnt/ssd-1/tempDto";
+char tempXtraPath[1000] = "/mnt/ssd-0/tempXtra";
+
+//Creates the folders which don't exist. Returns 0 if one of them can't be used
+
+int prepareFolders(void)
 {
+	const struct {const char* path; const char* content;} folders[6] = {{rmobPath, "scores"}, {dtoPath, "distances"}, {xtraPath, "extra data"},
+			{tempRmobPath, "temporary scores"}, {tempDtoPath, "temporary distances"}, {tempXtraPath, "temporary extra data"}};
+	int good = 1;
 
+	printf("Folders:\n");
 
-	strcpy(rmobPath, "/mnt/ssd-0/rMob");
-	strcpy(dtoPath, "/mnt/ssd-1/dto");
-	strcpy(xtraPath, "/mnt/ssd-1/xtra");
-	strcpy(tempRmobPath, "/mnt/ssd-1/tempRmob");
-	strcpy(tempDtoPath, "/mnt/ssd-1/tempDto");
-	strcpy(tempXtraPath, "/mnt/ssd-0/tempXtra");
+	for(int i=0; i<6; i++)
+	{
+		struct stat s;
 
+		printf("  %-21s %s\n", folders[i].content, folders[i].path);
 
-	/*
-	strcpy(rmobPath, "/home/david/dev/rmobTB/rMob");
-	strcpy(dtoPath, "/home/david/dev/rmobTB/dto");
-	strcpy(xtraPath, "/home/david/dev/rmobTB/xtra");
-	strcpy(tempRmobPath, "/home/david/dev/rmobTB/temp");
-	strcpy(tempDtoPath, "/home/david/dev/rmobTB/temp");
-	strcpy(tempXtraPath, "/home/david/dev/rmobTB/temp");
-	*/
+		if((mkdir(folders[i].path, 0777) != 0) && (errno != EEXIST))
+			printf("  Can't create this folder: %s\n", strerror(errno));
+		else if(stat(folders[i].path, &s) != 0)
+			printf("  Can't use this folder: %s\n", strerror(errno));
+		else if(!S_ISDIR(s.st_mode))
+			printf("  This is not a folder\n");
+		else if(access(folders[i].path, R_OK | W_OK | X_OK) != 0)
+			printf("  Can't write in this folder: %s\n", strerror(errno));
+		else
+			continue;
 
-	struct stat s;
+		good = 0;
+	}
 
-	if(stat(rmobPath, &s) != 0)
-		mkdir(rmobPath, 0777);
+	fflush(stdout);
 
-
-	if(stat(dtoPath, &s) != 0)
-		mkdir(dtoPath, 0777);
-
-	if(stat(xtraPath, &s) != 0)
-		mkdir(xtraPath, 0777);
-
-	if(stat(tempRmobPath, &s) != 0)
-		mkdir(tempRmobPath, 0777);
-
-	if(stat(tempDtoPath, &s) != 0)
-			mkdir(tempDtoPath, 0777);
-
-	if(stat(tempXtraPath, &s) != 0)
-				mkdir(tempXtraPath, 0777);
-
-
+	return good;
 }
 
 //Whether an outcome is better than another one for a side which holds an accrual (negative if it has conceded it), 0 if both are the same.
