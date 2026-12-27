@@ -11,8 +11,9 @@
  *   bit  11   : XTRA_TRACKS flag
  *   bits 12-19: rmob (encodeFromRmob)
  *   bit  20   : 0 for alpha, 1 for beta
- *   bits 21-31: difference with the position of the previous entry (or with the first position of the thread).
- *               If it does not fit it is XTRA_LOG_LONG, and the next 2 uint32_t are the difference, low bits first
+ *   bit  21   : another uint32_t follows with the hold, which is 0 otherwise
+ *   bits 22-31: difference with the position of the previous entry (or with the first position of the thread).
+ *               If it does not fit it is XTRA_LOG_LONG, and the next 2 uint32_t are the difference, low bits first, before the hold
  */
 
 #ifndef TBXTRA_H_

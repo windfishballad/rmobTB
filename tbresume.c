@@ -234,7 +234,10 @@ int isSolved(TBPattern* pattern)
 	uint64_t size;
 
 	uncompressedPath(path, pattern, COMPRESSED_XTRA);
-	return isCurrent(path, &size) && hasScores(pattern);
+	if(!isCurrent(path, &size))
+		return 0;
+	snprintf(path, sizeof(path), "%s/%s.holdU", tempXtraPath, pattern->pattern);
+	return isCurrent(path, &size) && (size == pattern->nIndex * sizeof(uint16_t)) && hasScores(pattern);
 }
 
 /* ---------------------------------------------------- Restoring ---------------------------------------------------- */
@@ -278,7 +281,7 @@ static void* threadDecompress(void* arg)
 			failDamaged(job->file, COMPRESSED_RMOB);
 	}
 
-	uint8_t* bytes = (uint8_t*) checkedMalloc(2 * COMPRESSED_BLOCK);
+	uint8_t* bytes = (uint8_t*) checkedMalloc(4 * COMPRESSED_BLOCK);
 
 	c = job->compressed + COMPRESSED_DTO;
 	while((i = __atomic_fetch_add(job->next + 1, 1, __ATOMIC_RELAXED)) < c->header.nBlocks)
@@ -286,12 +289,13 @@ static void* threadDecompress(void* arg)
 		uint64_t first = i * COMPRESSED_BLOCK, n = min((uint64_t) COMPRESSED_BLOCK, nPositions - first), memoryLimit = UINT64_MAX;
 		size_t in = 0, out = 0;
 
-		if((lzma_stream_buffer_decode(&memoryLimit, 0, NULL, c->bytes + c->blocks[i].offset, &in, c->blocks[i].compressedSize, bytes, &out, 2 * n) != LZMA_OK)
-				|| (out != 2 * n))
+		if((lzma_stream_buffer_decode(&memoryLimit, 0, NULL, c->bytes + c->blocks[i].offset, &in, c->blocks[i].compressedSize, bytes, &out, 4 * n) != LZMA_OK)
+				|| (out != 4 * n))
 			failDamaged(job->file, COMPRESSED_DTO);
 
 		for(uint64_t j = 0; j < n; j++)
-			job->distances[first + j] = (uint16_t) (bytes[j] | (bytes[n + j] << 8));
+			job->distances[first + j] = (uint16_t) (bytes[j] | (bytes[n + j] << 8) | ((bytes[2 * n + j] == 1) && !(bytes[3 * n + j] & 63) ? DTO_UNDONE_NEXT : 0)
+					| (bytes[3 * n + j] & 128 ? DTO_WAITS : 0) | (bytes[3 * n + j] & 64 ? DTO_YIELDS : 0));
 	}
 
 	free(bytes);

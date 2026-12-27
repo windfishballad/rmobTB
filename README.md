@@ -34,9 +34,43 @@ Scores are from the point of view of the side to play, higher is better:
 
 ### Distances
 
-The distance to the outcome (dto) is the number of moves until the mate, the stalemate or the position setting the mobility. It counts the moves of the side which benefits from the outcome, before and after resets.
+The accrual is the best mobility obtained by either side since the last reset. The score of a position is the final result with best play. It is not always the accrual: a reset erases the accrual, and the players start again from nothing.
 
-With equal scores, the side for which the score is better than the accrual takes the shortest way, and the other side the longest one. If the score is the accrual itself, there is nothing left to do and the distance is 0.
+Below, the *good side* is the one which benefits from the score, and the *bad side* is the other one. An accrual is *held* if the good side has secured something at least as good as the score. The bad side can *undo* it, either by a reset or by obtaining something better itself. Conceding even more does not undo anything.
+
+| Number | Meaning | Unit |
+|---|---|---|
+| total (`dto`) | how long until the score is there for good, through all the resets on the way | moves of the good side |
+| `hold` | how long until the accrual held is undone | plies |
+
+The total is 0 only if the score is the accrual and nobody can undo it any more. If the accrual is equal to the score but can still be undone, the total goes on until the same mobility has been obtained again, for the last time.
+
+#### Which move is chosen
+
+The score always comes first: no side gives up a part of it to win time. The rest depends on whether the good side can **force the end**, which means getting the score for good whatever the bad side does, through all the resets.
+
+**Case 1: the good side can force the end.** It takes the shortest total, among the moves after which it still can. The bad side takes the longest total. The total is a guarantee: the good side needs no more moves than that against any defence.
+
+**Case 2: it can't, and it holds an accrual.** Waiting for ever would be possible, so the bad side has to hurry:
+
+1. If the bad side can force the accrual to be undone without giving a forced end, it does so as fast as possible, and the good side delays it as long as possible. A move giving a forced end doesn't count as undoing the accrual, so the good side doesn't try to prevent it.
+2. Otherwise the position *yields*: the bad side undoes the accrual as fast as possible although this gives a forced end. This suits the good side, which takes the fastest way too.
+3. If the accrual can't even be undone in this way, the bad side *gives up*: it gives a forced end as fast as possible without undoing anything. It could also wait for ever, this is only a convention to give the line an end.
+
+Between moves which are equally fast, the good side takes the shortest total, and the bad side the longest one.
+
+**Case 2 without any accrual held.** There is nothing to undo. The good side takes the shortest total, and the bad side the longest one among the moves which don't give a forced end.
+
+In case 1, `hold` is not a part of the line: it only tells how long the good side could sit on its accrual while still being able to force the end. The files contain it for `rmob-verify`, but the probe program doesn't show it.
+
+#### Examples
+
+| Position | Accrual | Score | Total | Hold | |
+|---|---|---|---|---|---|
+| `8/6K1/8/8/8/Q7/2k3q1/8 w - - 0 1` | `-G5.5` | `-G5.5` | 7 | | case 1: white could still undo the accrual, but black trades queens and gets `G5.5` for good in 7 moves |
+| `8/8/6Q1/3K4/8/5q2/7k/8 w - - 0 1` | `-G5.5` | `-G5.5` | 6 | 11 | case 2, yields: white obtains a queen trade in 11 plies, after which black can force the end |
+
+If the total was 0 because the accrual is already equal to the score, a program stopping there would give black a mobility which white can still erase.
 
 ## Build
 
@@ -90,8 +124,8 @@ Statistics are printed after each table.
 ### Resources
 
 - **Processors.** One thread is started for each processor available, with its memory on the same NUMA node. To use only some of them: `taskset -c 0-63 ./rmobTB`.
-- **Memory.** A table is solved one pawn pattern (ranks of the pawns) at a time. This takes 13 bytes for each position of the pattern, for each side to play, and 3 bytes for each position of the patterns reached by a capture or a promotion.
-- **Time and size.** All the tables up to 4 pieces take about 30 seconds with 768 threads, and 83 MB on the disk.
+- **Memory.** A table is solved one pawn pattern (ranks of the pawns) at a time. This takes 27 bytes for each position of the pattern, for each side to play, and 3 bytes for each position of the patterns reached by a capture or a promotion.
+- **Time and size.** All the tables up to 4 pieces take about a minute with 768 threads, and 83 MB on the disk.
 
 ## Files
 
@@ -100,8 +134,8 @@ There are 3 files for each material, for instance `KRvKN.rmob`, `KRvKN.dto` and 
 | File | Content | Up to 4 pieces |
 |---|---|---|
 | `.rmob` | score of each position right after a reset | 12 MB |
-| `.dto` | distance of each position right after a reset | 32 MB |
-| `.xtra` | scores and distances which are different when there is already an accrual | 39 MB |
+| `.dto` | distances of each position right after a reset | 33 MB |
+| `.xtra` | scores and distances which are different when there is already an accrual | 50 MB |
 
 The `.rmob` files are enough to know the scores right after a reset, which is what a search needs most. They are compressed with pairs of symbols (Re-Pair), so that a single score can be read without decompressing a whole block. The two others are made of independent `.xz` blocks.
 

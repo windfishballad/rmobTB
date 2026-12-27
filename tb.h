@@ -114,6 +114,12 @@ extern TBFile* TBFiles[32768];
 extern TBFile** pawnfulFiles[5];
 extern TBFile** pawnlessFiles[5];
 
+typedef struct PreviousValues
+{
+	uint16_t dto, dtoBeta, hold, holdBeta;
+	int8_t rmob, rmobBeta;
+} PreviousValues;
+
 typedef struct TBPattern {
 	uint8_t materialKey[2][5];
 	uint8_t pawnful;
@@ -153,8 +159,11 @@ typedef struct TBPattern {
 	int8_t* rmobBeta; //beta for the current accrual being processed
 	uint16_t* dtoBeta; //beta for the current accrual being processed (11 bits), 1 bit for having changed, 1 bit for extra data being present
 	int8_t* resetRmob; //best score after a reset, -128 if there is none
-	uint16_t* resetDtoShort; //shortest and longest distances of the resets with that score
-	uint16_t* resetDtoLong;
+	uint16_t* resetDtoA; //distances of the resets with that score, see addReset in tbgen.c
+	uint16_t* resetDtoB;
+	struct PreviousValues* previous; //for the previous accrual
+	uint16_t* hold; //plies until the accrual is undone, for the alpha of the accrual being processed. See isBetterOutcome in tbgen.c
+	uint16_t* holdBeta; //same for the beta
 	TBStats* stats;
 	MovegenData* movegenData;
 	TBGenData* tbgenData;

@@ -44,6 +44,7 @@ typedef struct PatternSource //uncompressed files of a pattern
 {
 	MappedFile rmob;
 	MappedFile dto;
+	MappedFile hold;
 	MappedFile xtra;
 	const uint8_t* xtraOffsets; //NULL if the pattern has no extra data
 	const uint8_t* xtraCounts;
@@ -123,11 +124,12 @@ static void openSource(PatternSource* source, const TBPattern* pattern)
 {
 	source->rmob = mapFile(tempRmobPath, pattern->pattern, "rmobU");
 	source->dto = mapFile(tempDtoPath, pattern->pattern, "dtoU");
+	source->hold = mapFile(tempXtraPath, pattern->pattern, "holdU");
 	source->xtra = mapFile(tempXtraPath, pattern->pattern, "xtraU");
 
 	uint64_t n = pattern->nIndex;
 
-	if((source->rmob.size != n * sizeof(int8_t)) || (source->dto.size != n * sizeof(uint16_t)))
+	if((source->rmob.size != n * sizeof(int8_t)) || (source->dto.size != n * sizeof(uint16_t)) || (source->hold.size != n * sizeof(uint16_t)))
 		fail(pattern->pattern, "uncompressed file has the wrong size");
 
 	XtraHeader header;
@@ -138,7 +140,7 @@ static void openSource(PatternSource* source, const TBPattern* pattern)
 	memcpy(&header, source->xtra.bytes, sizeof(XtraHeader));
 
 	uint64_t offsetsSize = (n + XTRA_BLOCK - 1) / XTRA_BLOCK * sizeof(uint64_t);
-	uint64_t expected = sizeof(XtraHeader) + (header.nEntries ? offsetsSize + n + header.nEntries * sizeof(uint32_t) : 0);
+	uint64_t expected = sizeof(XtraHeader) + (header.nEntries ? offsetsSize + n + header.nEntries * sizeof(uint64_t) : 0);
 
 	if((header.magic != XTRA_MAGIC) || (header.version != XTRA_VERSION) || (header.nIndex != n) || (source->xtra.size != expected))
 		fail(pattern->pattern, "extra data file is invalid");
@@ -162,7 +164,7 @@ static uint8_t findXtra(const PatternSource* source, uint64_t index, const uint8
 	for(uint64_t i = first; i < index; i++)
 		rank += source->xtraCounts[i];
 
-	*entries = source->xtraEntries + rank * sizeof(uint32_t);
+	*entries = source->xtraEntries + rank * sizeof(uint64_t);
 	return source->xtraCounts[index];
 }
 
@@ -206,15 +208,15 @@ static void compressBuffer(const char* name, const uint8_t* raw, size_t rawSize,
 typedef struct XtraEntries
 {
 	uint8_t* counts[2]; //alpha and beta, for each position
-	uint32_t* entries[2]; //for each mode
+	uint64_t* entries[2]; //for each mode
 	uint64_t nEntries, capacity;
 } XtraEntries;
 
-//Adds the entries of a position which are needed (see tbcompress.h). rmob and dto are the value after a reset
+//Adds the entries of a position which are needed (see tbcompress.h). rmob, dto and hold are the value after a reset
 
-static void addXtra(const char* name, XtraEntries* xtra, uint64_t position, const uint8_t* bytes, uint8_t count, int rmob, uint32_t dto)
+static void addXtra(const char* name, XtraEntries* xtra, uint64_t position, const uint8_t* bytes, uint8_t count, int rmob, uint32_t dto, uint32_t hold)
 {
-	uint32_t entries[2 * XTRA_FIRST_ACCRUAL];
+	uint64_t entries[2 * XTRA_FIRST_ACCRUAL];
 	int fresh = abs(rmob), split = 1;
 
 	xtra->counts[0][position] = xtra->counts[1][position] = 0;
@@ -229,36 +231,37 @@ static void addXtra(const char* name, XtraEntries* xtra, uint64_t position, cons
 	if(count > 2 * XTRA_FIRST_ACCRUAL)
 		fail(name, "too many entries in the extra data");
 
-	memcpy(entries, bytes, count * sizeof(uint32_t));
+	memcpy(entries, bytes, count * sizeof(uint64_t));
 
-	while((split < count) && ((entries[split] >> 24) < (entries[split - 1] >> 24))) //the beta entries start where the accrual goes up again
+	while((split < count) && (((entries[split] >> 24) & 255) < ((entries[split - 1] >> 24) & 255))) //the beta entries start where the accrual goes up again
 		split++;
 
 	if(xtra->nEntries + count > xtra->capacity)
 	{
 		xtra->capacity *= 2;
 		for(int mode=0; mode<2; mode++)
-			if(!(xtra->entries[mode] = (uint32_t*) realloc(xtra->entries[mode], xtra->capacity * sizeof(uint32_t))))
+			if(!(xtra->entries[mode] = (uint64_t*) realloc(xtra->entries[mode], xtra->capacity * sizeof(uint64_t))))
 				fail(name, "out of memory");
 	}
 
 	for(int i=0; i<count; i++)
 	{
 		int beta = i >= split, first = !i || (i == split), last = (i == split - 1) || (i == count - 1);
-		int accrual = (int) (entries[i] >> 24), lowest = last ? 1 : (int) (entries[i+1] >> 24) + 1;
+		int accrual = (int) ((entries[i] >> 24) & 255), lowest = last ? 1 : (int) ((entries[i+1] >> 24) & 255) + 1;
 		int tracks = (entries[i] & XTRA_TRACKS) != 0;
-		uint32_t encoded = (entries[i] >> 16) & 255, distance = entries[i] & 2047;
+		uint32_t encoded = (entries[i] >> 16) & 255, distance = entries[i] & 2047, held = (uint32_t) (entries[i] >> XTRA_HOLD_SHIFT);
 
-		if((lowest < fresh) && (tracks || (encoded != encodeFromRmob((int8_t) rmob)) || (distance != dto)))
+		if((lowest < fresh) && (tracks || (encoded != encodeFromRmob((int8_t) rmob)) || (distance != dto) || (held != hold)))
 			fail(name, "a value differs from the one after a reset for a lower accrual");
 
-		if((accrual < fresh) || (first && tracks))
+		if((accrual < fresh) || (first && tracks && !distance))
 			continue;
 
-		uint32_t difference = tracks ? 0 : (((encoded - encodeFromRmob((int8_t) rmob)) & 255) << 16) | ((distance - dto) & 2047);
+		uint32_t difference = tracks ? distance : (((encoded - encodeFromRmob((int8_t) rmob)) & 255) << 16) | ((distance - dto) & 2047);
+		uint64_t heldDifference = tracks ? held : (held - hold) & 65535;
 
 		xtra->entries[COMPRESSED_XTRA_PLAIN][xtra->nEntries] = entries[i];
-		xtra->entries[COMPRESSED_XTRA_DIFFERENCES][xtra->nEntries] = (entries[i] & (0xff000000u | XTRA_TRACKS)) | difference;
+		xtra->entries[COMPRESSED_XTRA_DIFFERENCES][xtra->nEntries] = (heldDifference << XTRA_HOLD_SHIFT) | (entries[i] & (0xff000000u | XTRA_TRACKS)) | difference;
 		xtra->nEntries++;
 		xtra->counts[beta][position]++;
 	}
@@ -273,7 +276,7 @@ static uint64_t compressXtra(const char* name, const XtraEntries* xtra, uint64_t
 	for(uint64_t i = first; i < first + n; i++)
 		nEntries += xtra->counts[1][i] + (xtra->counts[0][i] == COMPRESSED_XTRA_INDEPENDENT ? 0 : xtra->counts[0][i]);
 
-	size_t rawSize = 1 + 2 * n + 4 * nEntries;
+	size_t rawSize = 1 + 2 * n + 6 * nEntries;
 	uint8_t* raw = (uint8_t*) checkedMalloc(rawSize);
 	uint8_t* columns = raw + 1 + 2 * n;
 
@@ -282,7 +285,7 @@ static uint64_t compressXtra(const char* name, const XtraEntries* xtra, uint64_t
 
 	for(int mode = 0; mode < (nEntries ? 2 : 1); mode++)
 	{
-		const uint32_t* entries = xtra->entries[mode] + rank;
+		const uint64_t* entries = xtra->entries[mode] + rank;
 		uint8_t* data;
 		size_t size;
 
@@ -294,6 +297,8 @@ static uint64_t compressXtra(const char* name, const XtraEntries* xtra, uint64_t
 			columns[nEntries + i] = (uint8_t) (entries[i] >> 16);
 			columns[2 * nEntries + i] = (uint8_t) entries[i];
 			columns[3 * nEntries + i] = (uint8_t) (entries[i] >> 8);
+			columns[4 * nEntries + i] = (uint8_t) (entries[i] >> XTRA_HOLD_SHIFT);
+			columns[5 * nEntries + i] = (uint8_t) (entries[i] >> (XTRA_HOLD_SHIFT + 8));
 		}
 
 		compressBuffer(name, raw, rawSize, &data, &size);
@@ -322,7 +327,7 @@ static void compressBlock(CompressJob* job, uint64_t block, int numaNode, BlockO
 	uint64_t n = min(COMPRESSED_BLOCK, job->nPositions - first);
 
 	uint8_t* rmob = job->rmob + (block - job->firstBlock) * COMPRESSED_BLOCK;
-	uint8_t* dto = (uint8_t*) checkedMalloc(2 * n);
+	uint8_t* dto = (uint8_t*) checkedMalloc(4 * n);
 
 	XtraEntries xtra;
 	xtra.nEntries = 0;
@@ -330,11 +335,11 @@ static void compressBlock(CompressJob* job, uint64_t block, int numaNode, BlockO
 	for(int i=0; i<2; i++)
 	{
 		xtra.counts[i] = (uint8_t*) checkedMalloc(n);
-		xtra.entries[i] = (uint32_t*) checkedMalloc(xtra.capacity * sizeof(uint32_t));
+		xtra.entries[i] = (uint64_t*) checkedMalloc(xtra.capacity * sizeof(uint64_t));
 	}
 
 	uint8_t lastRmob = encodeFromRmob(0);
-	uint16_t lastDto = 0;
+	uint16_t lastDto = 0, lastHold = 0;
 
 	for(uint64_t i = 0; i < n; i++)
 	{
@@ -359,10 +364,11 @@ static void compressBlock(CompressJob* job, uint64_t block, int numaNode, BlockO
 
 			memcpy(&lastDto, source->dto.bytes + index * sizeof(uint16_t), sizeof(uint16_t));
 			lastDto &= 2047;
+			memcpy(&lastHold, source->hold.bytes + index * sizeof(uint16_t), sizeof(uint16_t));
 
 			const uint8_t* positionEntries = NULL;
 			uint8_t count = findXtra(source, index, &positionEntries);
-			addXtra(pattern->pattern, &xtra, i, positionEntries, count, rMobFromEncode(lastRmob), lastDto);
+			addXtra(pattern->pattern, &xtra, i, positionEntries, count, rMobFromEncode(lastRmob), lastDto, lastHold);
 		}
 
 		//An illegal position repeats the last legal one
@@ -370,9 +376,11 @@ static void compressBlock(CompressJob* job, uint64_t block, int numaNode, BlockO
 		rmob[i] = lastRmob;
 		dto[i] = (uint8_t) (lastDto & 255);
 		dto[n + i] = (uint8_t) (lastDto >> 8);
+		dto[2 * n + i] = (uint8_t) (lastHold & 255);
+		dto[3 * n + i] = (uint8_t) (lastHold >> 8);
 	}
 
-	output->rawSize[COMPRESSED_DTO] = 2 * n;
+	output->rawSize[COMPRESSED_DTO] = 4 * n;
 
 	compressBuffer(file->pattern, dto, output->rawSize[COMPRESSED_DTO], &(output->data[COMPRESSED_DTO]), &(output->size[COMPRESSED_DTO]));
 
@@ -571,6 +579,7 @@ void saveCompressed(TBFile* file)
 		PatternSource* source = &(job->sources[max_int(pattern->sumOfRanks, 0)][pattern->sideToPlay]);
 		unmapFile(&(source->rmob));
 		unmapFile(&(source->dto));
+		unmapFile(&(source->hold));
 		unmapFile(&(source->xtra));
 	}
 

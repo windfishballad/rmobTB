@@ -23,7 +23,8 @@
 #include "tbresume.h"
 #include "tbthreads.h"
 
-#define XTRA_LOG_LONG 2047u
+#define XTRA_LOG_LONG 1023u
+#define XTRA_LOG_HOLD (1u << 21)
 #define XTRA_LOG_WORDS (1u << 18) //largest chunk
 #define XTRA_READ_WORDS (1u << 14) //read at once for each accrual when merging
 #define XTRA_WRITE_BYTES (1u << 20)
@@ -41,6 +42,7 @@ typedef struct XtraRun //entries of a thread for an accrual
 	int done;
 	uint64_t position; //of the current entry
 	uint32_t word; //current entry
+	uint32_t hold;
 } XtraRun;
 
 typedef struct XtraOutput //buffered writes at consecutive offsets
@@ -220,25 +222,32 @@ void* threadRecordXtraData(void* arg)
 			int8_t rmob = beta ? pattern->rmobBeta[i] : pattern->rmobData[i];
 			uint32_t word = (((uint32_t) encodeFromRmob(rmob)) << 12) | (*dto & 2047u) | ((uint32_t) beta << 20);
 
-			if(!set && (rmob == (beta ? data->accrual : - data->accrual)) && !(*dto & 2047))
-				word = (1u << 11) | ((uint32_t) beta << 20);
+			if(!set && (rmob == (beta ? data->accrual : - data->accrual)))
+				word = (1u << 11) | (*dto & 2047u) | ((uint32_t) beta << 20);
 
 			if(!data->xtraWords)
 				data->xtraWords = (uint32_t*) checkedMalloc(XTRA_LOG_WORDS * sizeof(uint32_t));
+
+			uint32_t hold = beta ? pattern->holdBeta[i] : pattern->hold[i];
+			if(hold)
+				word |= XTRA_LOG_HOLD;
 
 			uint64_t difference = i - previous;
 			previous = i;
 
 			if(difference < XTRA_LOG_LONG)
-				data->xtraWords[data->nXtraWords++] = word | ((uint32_t) difference << 21);
+				data->xtraWords[data->nXtraWords++] = word | ((uint32_t) difference << 22);
 			else
 			{
-				data->xtraWords[data->nXtraWords++] = word | (XTRA_LOG_LONG << 21);
+				data->xtraWords[data->nXtraWords++] = word | (XTRA_LOG_LONG << 22);
 				data->xtraWords[data->nXtraWords++] = (uint32_t) difference;
 				data->xtraWords[data->nXtraWords++] = (uint32_t) (difference >> 32);
 			}
 
-			if(data->nXtraWords > XTRA_LOG_WORDS - 3)
+			if(hold)
+				data->xtraWords[data->nXtraWords++] = hold;
+
+			if(data->nXtraWords > XTRA_LOG_WORDS - 4)
 			{
 				endChunk(data, firstWord);
 				flushChunks(data);
@@ -294,12 +303,13 @@ static void nextEntry(XtraRun* run, const XtraLog* log)
 	}
 
 	run->word = nextWord(run, log);
-	uint64_t difference = run->word >> 21;
+	uint64_t difference = run->word >> 22;
 	if(difference == XTRA_LOG_LONG)
 	{
 		difference = nextWord(run, log);
 		difference |= (uint64_t) nextWord(run, log) << 32;
 	}
+	run->hold = (run->word & XTRA_LOG_HOLD) ? nextWord(run, log) : 0;
 	run->position += difference;
 }
 
@@ -320,14 +330,15 @@ static void addOutput(XtraOutput* output, const void* bytes, size_t size, const 
 
 //Adds an entry to a list, unless the last one already gives that value
 
-static inline void addEntry(uint32_t* entries, uint8_t* count, uint32_t entry)
+static inline void addEntry(uint64_t* entries, uint8_t* count, uint64_t entry)
 {
-	uint32_t* last = entries + *count - 1;
+	const uint64_t accrual = 0xff000000u;
+	uint64_t* last = entries + *count - 1;
 
-	if((*last & 0xffffffu) == (entry & 0xffffffu))
+	if((*last & ~accrual) == (entry & ~accrual))
 		return;
 
-	if((*last >> 24) == (entry >> 24)) //same accrual, only happens for the initial entry
+	if((*last & accrual) == (entry & accrual)) //same accrual, only happens for the initial entry
 		*last = entry;
 	else
 		entries[(*count)++] = entry;
@@ -368,12 +379,12 @@ static void* threadMerge(void* arg)
 		nextEntry(runs+i, merge->log);
 	}
 
-	uint32_t (*lists)[2][XTRA_FIRST_ACCRUAL] = (uint32_t (*)[2][XTRA_FIRST_ACCRUAL]) checkedMalloc(XTRA_WINDOW * sizeof(*lists));
+	uint64_t (*lists)[2][XTRA_FIRST_ACCRUAL] = (uint64_t (*)[2][XTRA_FIRST_ACCRUAL]) checkedMalloc(XTRA_WINDOW * sizeof(*lists));
 	uint8_t counts[XTRA_WINDOW][2];
 
 	uint64_t blockOffset = merge->blocksOffset + (data->firstIndex + XTRA_BLOCK - 1) / XTRA_BLOCK * sizeof(uint64_t);
 	XtraOutput output = {(uint8_t*) checkedMalloc(XTRA_WRITE_BYTES), 0,
-			merge->writeEntries ? merge->entriesOffset + merge->firstEntry * sizeof(uint32_t) : merge->countsOffset + data->firstIndex};
+			merge->writeEntries ? merge->entriesOffset + merge->firstEntry * sizeof(uint64_t) : merge->countsOffset + data->firstIndex};
 	XtraOutput blocks = {merge->writeEntries ? (uint8_t*) checkedMalloc(XTRA_WRITE_BYTES) : NULL, 0, blockOffset};
 
 	uint64_t end = data->firstIndex + data->nIndices;
@@ -395,7 +406,7 @@ static void* threadMerge(void* arg)
 				uint64_t i = runs[r].position - first;
 				uint32_t word = runs[r].word;
 				int beta = (word >> 20) & 1;
-				uint32_t entry = ((uint32_t) runs[r].accrual << 24) | (((word >> 12) & 255u) << 16) | (((word >> 11) & 1u) * XTRA_TRACKS) | (word & 2047u);
+				uint64_t entry = ((uint64_t) runs[r].hold << XTRA_HOLD_SHIFT) | ((uint32_t) runs[r].accrual << 24) | (((word >> 12) & 255u) << 16) | (((word >> 11) & 1u) * XTRA_TRACKS) | (word & 2047u);
 				addEntry(lists[i][beta], &(counts[i][beta]), entry);
 				nextEntry(runs+r, merge->log);
 			}
@@ -414,7 +425,7 @@ static void* threadMerge(void* arg)
 					addOutput(&blocks, &rank, sizeof(uint64_t), merge);
 				}
 				for(int beta=0; beta<2; beta++)
-					addOutput(&output, lists[i][beta], counts[i][beta] * sizeof(uint32_t), merge);
+					addOutput(&output, lists[i][beta], counts[i][beta] * sizeof(uint64_t), merge);
 			}
 
 			merge->nEntries += count;

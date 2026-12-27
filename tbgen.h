@@ -94,15 +94,16 @@ typedef struct ThreadWriteData
 /*
  * Extra data: value of a path dependent position when it is reached with an accrual tighter than its natural one.
  *
- * Each position has two lists of uint32_t entries, by decreasing accrual, stored alpha entries first, then beta entries:
+ * Each position has two lists of uint64_t entries, by decreasing accrual, stored alpha entries first, then beta entries:
  *   alpha side: value when the side to play has already conceded -accrual
  *   beta side : value when the side to play has already secured +accrual
  *
  * An entry applies from its accrual down to the accrual of the next entry (excluded), the last one down to 1.
  *   bits 24-31: accrual (1 to 125)
  *   bits 16-23: rmob (encodeFromRmob)
- *   bit  15   : XTRA_TRACKS, the value is the accrual itself (-accrual for alpha, +accrual for beta), in 0 moves
+ *   bit  15   : XTRA_TRACKS, the value is the accrual itself (-accrual for alpha, +accrual for beta)
  *   bits 0-10 : dto
+ *   bits 32-47: hold, plies until the accrual is undone, with HOLD_WAITS (see Outcome in tbgen.c)
  *
  * Both lists start at accrual 125 and have strictly decreasing accruals, so the beta list starts where the accrual goes up again.
  * While solving, values which change are written to a log on disk (see tbxtra.h). Only flags are kept in memory: bit 11 of dto and of dtoBeta if alpha
@@ -110,6 +111,15 @@ typedef struct ThreadWriteData
  */
 
 #define XTRA_TRACKS 32768u
+#define XTRA_HOLD_SHIFT 32 //of the hold in an entry
+#define DTO_UNDONE_NEXT 2048u //in .dtoU files, bits 0-10 being the dto
+#define DTO_WAITS 4096u //in .dtoU files, same as HOLD_WAITS
+#define DTO_YIELDS 8192u //in .dtoU files, same as HOLD_YIELDS
+#define HOLD_WAITS 32768 //with hold, if the side which benefits from the score can't force the end by itself
+#define HOLD_YIELDS 16384 //with HOLD_WAITS, if the accrual can only be undone by letting the side which benefits force the end
+#define HOLD_GIVES_UP 8192 //with HOLD_YIELDS, if this side can force the end before the accrual is undone
+#define HOLD_MASK 8191
+#define RESET_WAITS 32768 //with the distances of resets
 #define XTRA_CHANGED 2048u
 #define XTRA_PRESENT 32768u
 #define XTRA_FIRST_ACCRUAL 125
@@ -119,12 +129,12 @@ typedef struct ThreadWriteData
  *   XtraHeader
  *   uint64_t blockOffset[nBlocks]  rank of the first entry of each block of XTRA_BLOCK positions
  *   uint8_t  counts[nIndex]        number of entries, alpha and beta together
- *   uint32_t entries[nEntries]
+ *   uint64_t entries[nEntries]
  * nBlocks is nIndex / XTRA_BLOCK rounded up. If nEntries is 0, only the header is written.
  */
 
 #define XTRA_MAGIC 0x41525458u //"XTRA"
-#define XTRA_VERSION 1u
+#define XTRA_VERSION 5u //version 1 had distances of 0 for scores equal to the accrual
 #define XTRA_BLOCK 64u
 
 typedef struct XtraHeader
@@ -161,6 +171,24 @@ void printRmob(char* res, int8_t rMob);
 void processPattern(SideWork sides[2], ThreadData* data[2]);
 
 void* threadUpdateMatesStalemates(void* arg);
+
+void* threadStartDistances(void* arg);
+
+void* threadUpdateHold(void* arg);
+
+void* threadSetStanding(void* arg);
+
+void* threadUpdateDto(void* arg);
+
+void* threadClearHold(void* arg);
+
+void* threadRefineHold(void* arg);
+
+void* threadSetYields(void* arg);
+
+void* threadCompare(void* arg);
+
+void* threadFinishDto(void* arg);
 
 void* threadSet(void* arg);
 
