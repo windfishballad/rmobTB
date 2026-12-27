@@ -269,40 +269,22 @@ static void setPosition(ThreadData* data, uint64_t i, int8_t rmob, uint16_t dto,
 	}
 }
 
-//Adds the outcome of a reset to the ones of a position. For the best score:
-//  - If the side to play benefits from it, resetDtoA is the shortest dto, among the resets after which it can force the end if there are any.
-//    With RESET_WAITS if there are none
-//  - Otherwise, resetDtoA is the longest dto, and resetDtoB the longest one among the resets after which the end is not forced. With RESET_WAITS if
-//    there are any
+//Adds the outcome of a reset to the ones of a position. For the best score, resetDto is the distance of the best reset:
+//  - If the side to play benefits from it, the shortest one among the resets after which it can force the end if there are any, otherwise among all of them
+//  - Otherwise, the longest one among the resets after which the end is not forced if there are any, otherwise among all of them
+//With RESET_WAITS if the end is not forced. As it is the highest bit, this is the lowest or the highest value
 
 static void addReset(TBPattern* pattern, uint64_t i, int8_t rmob, int dto, int waits)
 {
-	uint16_t* a = pattern->resetDtoA + i;
-	uint16_t* b = pattern->resetDtoB + i;
-	uint16_t value = (uint16_t) dto, waiting = (uint16_t) (dto | RESET_WAITS);
+	uint16_t* best = pattern->resetDto + i;
+	uint16_t value = (uint16_t) (dto | (waits ? RESET_WAITS : 0));
 
 	if(rmob < pattern->resetRmob[i])
 		return;
 
-	if(rmob > pattern->resetRmob[i])
-	{
-		pattern->resetRmob[i] = rmob;
-		*a = (rmob > 0) && waits ? waiting : value;
-		*b = waits ? waiting : 0;
-	}
-	else if(rmob > 0)
-	{
-		value = waits ? waiting : value;
-		if(value < *a) //the flag is the highest bit
-			*a = value;
-	}
-	else
-	{
-		if(value > *a)
-			*a = value;
-		if(waits && (waiting > *b))
-			*b = waiting;
-	}
+	if((rmob > pattern->resetRmob[i]) || (rmob > 0 ? value < *best : value > *best))
+		*best = value;
+	pattern->resetRmob[i] = rmob;
 }
 
 void* threadInitializePattern(void* arg)
@@ -332,8 +314,7 @@ void* threadInitializePattern(void* arg)
 			data->pattern->rmobBeta[i] = 127; //prior beta is checkmate
 
 			data->pattern->resetRmob[i] = -128; //no reset
-			data->pattern->resetDtoA[i] = 0;
-			data->pattern->resetDtoB[i] = 0;
+			data->pattern->resetDto[i] = 0;
 
 
 			//Keep the best score attainable by a reset, with the distances needed to choose between the ones having it (see addReset)
@@ -544,8 +525,7 @@ void initializePattern(SideWork* side, ThreadData* data, TBPattern* pattern)
 	pattern->dtoBeta = (uint16_t*) large_page_alloc(pattern->nIndex * sizeof(uint16_t));
 	pattern->rmobBeta = (int8_t*) large_page_alloc(pattern->nIndex * sizeof(int8_t));
 	pattern->resetRmob = (int8_t*) large_page_alloc(pattern->nIndex * sizeof(int8_t));
-	pattern->resetDtoA = (uint16_t*) large_page_alloc(pattern->nIndex * sizeof(uint16_t));
-	pattern->resetDtoB = (uint16_t*) large_page_alloc(pattern->nIndex * sizeof(uint16_t));
+	pattern->resetDto = (uint16_t*) large_page_alloc(pattern->nIndex * sizeof(uint16_t));
 
 	pattern->hold = (uint16_t*) large_page_alloc(pattern->nIndex * sizeof(uint16_t));
 	pattern->holdBeta = (uint16_t*) large_page_alloc(pattern->nIndex * sizeof(uint16_t));
@@ -563,8 +543,7 @@ void initializePattern(SideWork* side, ThreadData* data, TBPattern* pattern)
 			pattern->copies[i]->dtoBeta = pattern->dtoBeta;
 			pattern->copies[i]->rmobBeta = pattern->rmobBeta;
 			pattern->copies[i]->resetRmob = pattern->resetRmob;
-			pattern->copies[i]->resetDtoA = pattern->resetDtoA;
-			pattern->copies[i]->resetDtoB = pattern->resetDtoB;
+			pattern->copies[i]->resetDto = pattern->resetDto;
 			pattern->copies[i]->hold = pattern->hold;
 			pattern->copies[i]->holdBeta = pattern->holdBeta;
 			pattern->copies[i]->previous = pattern->previous;
@@ -897,8 +876,7 @@ void processFile(TBFile* file)
 			free(patterns[j]->dtoBeta);
 			free(patterns[j]->rmobBeta);
 			free(patterns[j]->resetRmob);
-			free(patterns[j]->resetDtoA);
-			free(patterns[j]->resetDtoB);
+			free(patterns[j]->resetDto);
 			free(patterns[j]->hold);
 			free(patterns[j]->holdBeta);
 			free(patterns[j]->previous);
@@ -1112,14 +1090,8 @@ void* threadUpdateMatesStalemates(void* arg)
 
 		int rmob = pattern->resetRmob[i], dto[2] = {-1, -1};
 
-		if(rmob > 0)
-			dto[pattern->resetDtoA[i] >= RESET_WAITS] = pattern->resetDtoA[i] & 2047;
-		else if(rmob > -128)
-		{
-			dto[0] = pattern->resetDtoA[i]; //not used if there is something in dto[1]
-			if(pattern->resetDtoB[i] & RESET_WAITS)
-				dto[1] = pattern->resetDtoB[i] & 2047;
-		}
+		if(rmob > -128)
+			dto[pattern->resetDto[i] >= RESET_WAITS] = pattern->resetDto[i] & 2047; //for a side which doesn't benefit, dto[0] is not used if there is a dto[1]
 
 		for(int j=0; j < nMoves; j++)
 		{
@@ -1234,6 +1206,13 @@ void* threadUpdateRMob(void* arg)
 
 		if((alpha != pattern->rmobData[i]) || (beta != pattern->rmobBeta[i]))
 		{
+			//Scores only move away from the ones of the previous accrual, so this is a change for the extra data
+
+			if(alpha != pattern->rmobData[i])
+				pattern->dto[i] |= XTRA_CHANGED;
+			if(beta != pattern->rmobBeta[i])
+				pattern->dtoBeta[i] |= XTRA_CHANGED;
+
 			pattern->rmobData[i] = (int8_t) alpha;
 			pattern->rmobBeta[i] = (int8_t) beta;
 			data->updated += 1;
@@ -1499,11 +1478,11 @@ void* threadRefineHold(void* arg)
 
 		if(pattern->resetRmob[i] == rmob[0])
 		{
-			int anyWaits = (pattern->resetDtoB[i] & RESET_WAITS) != 0; //otherwise they all give a forced end
+			int anyWaits = pattern->resetDto[i] >= RESET_WAITS; //otherwise they all give a forced end
 			if((yieldingPhase == 1) || (!yieldingPhase && (anyWaits == ((*(holds[0]) & HOLD_WAITS) != 0))))
 				res[0] = 1;
 		}
-		if((pattern->resetRmob[i] == rmob[1]) && !yieldingPhase && ((pattern->resetDtoA[i] >= RESET_WAITS) == ((*(holds[1]) & HOLD_WAITS) != 0)))
+		if((pattern->resetRmob[i] == rmob[1]) && !yieldingPhase && ((pattern->resetDto[i] >= RESET_WAITS) == ((*(holds[1]) & HOLD_WAITS) != 0)))
 			res[1] = 1;
 
 		for(int j=0; j < nMoves; j++)
@@ -1598,7 +1577,7 @@ static inline void addChoice(Choice* c, int dto, int hold)
 
 static inline void addResetChoice(Choice* c, const TBPattern* pattern, uint64_t i)
 {
-	int value = (!c->benefits && (pattern->resetDtoB[i] & RESET_WAITS)) ? pattern->resetDtoB[i] : pattern->resetDtoA[i];
+	int value = pattern->resetDto[i];
 	addChoice(c, value & 2047, 1 | (value & RESET_WAITS ? HOLD_WAITS : 0));
 }
 
@@ -1719,12 +1698,26 @@ void* threadUpdateDto(void* arg)
 	return NULL;
 }
 
-//Whether a value differs from the one for the previous accrual, where scores equal to the accrual are a single value for the extra data
+//Distances for the previous accrual, in 24 bits: 11 for dto, 2 for the case, 11 for hold. A longer hold is not known, and counts as a change each time:
+//this only costs a few more entries in the extra data. Changes of the scores are found as they happen, by threadSetAlphaBeta and threadUpdateRMob
 
-static inline int differs(int rmob, int dto, int hold, int previousRmob, int previousDto, int previousHold, int accrual, int previousAccrual)
+#define LONG_HOLD 2047u
+
+static inline uint32_t packDistances(uint32_t dto, uint32_t hold)
 {
-	int tracks = rmob == accrual, tracked = previousRmob == previousAccrual;
-	return (tracks != tracked) || (!tracks && (rmob != previousRmob)) || (dto != previousDto) || (hold != previousHold);
+	uint32_t flags = (hold & HOLD_WAITS ? 1 : 0) + (hold & HOLD_YIELDS ? 1 : 0) + (hold & HOLD_GIVES_UP ? 1 : 0); //each one needs the one before
+	return dto | (flags << 11) | (((hold & HOLD_MASK) < LONG_HOLD ? (hold & HOLD_MASK) : LONG_HOLD) << 13);
+}
+
+//Whether it has changed. The new value replaces the previous one
+
+static inline int updatePrevious(uint8_t previous[3], uint32_t value)
+{
+	uint32_t before = (uint32_t) previous[0] | ((uint32_t) previous[1] << 8) | ((uint32_t) previous[2] << 16);
+	previous[0] = (uint8_t) value;
+	previous[1] = (uint8_t) (value >> 8);
+	previous[2] = (uint8_t) (value >> 16);
+	return (value != before) || ((value >> 13) == LONG_HOLD);
 }
 
 void* threadCompare(void* arg)
@@ -1741,11 +1734,7 @@ void* threadCompare(void* arg)
 		PreviousValues* p = pattern->previous + i;
 
 		if(threshold == XTRA_FIRST_ACCRUAL) //first value of the extra data: the accrual, in 0
-		{
 			memset(p, 0, sizeof(PreviousValues));
-			p->rmob = - (XTRA_FIRST_ACCRUAL + 1);
-			p->rmobBeta = XTRA_FIRST_ACCRUAL + 1;
-		}
 
 		int dto = pattern->dto[i] & 2047, dtoBeta = pattern->dtoBeta[i] & 2047;
 		int missing = (isHeld(pattern->rmobData[i], - threshold) && (dto || (pattern->hold[i] & HOLD_WAITS)) && !(pattern->hold[i] & HOLD_MASK))
@@ -1758,17 +1747,10 @@ void* threadCompare(void* arg)
 			exit(EXIT_FAILURE);
 		}
 
-		if(differs(pattern->rmobData[i], dto, pattern->hold[i], p->rmob, p->dto, p->hold, - threshold, - threshold - 1))
+		if(updatePrevious(p->alpha, packDistances((uint32_t) dto, pattern->hold[i])))
 			pattern->dto[i] |= XTRA_CHANGED;
-		if(differs(pattern->rmobBeta[i], dtoBeta, pattern->holdBeta[i], p->rmobBeta, p->dtoBeta, p->holdBeta, threshold, threshold + 1))
+		if(updatePrevious(p->beta, packDistances((uint32_t) dtoBeta, pattern->holdBeta[i])))
 			pattern->dtoBeta[i] |= XTRA_CHANGED;
-
-		p->rmob = pattern->rmobData[i];
-		p->rmobBeta = pattern->rmobBeta[i];
-		p->dto = (uint16_t) dto;
-		p->dtoBeta = (uint16_t) dtoBeta;
-		p->hold = pattern->hold[i];
-		p->holdBeta = pattern->holdBeta[i];
 	}
 
 	return NULL;
@@ -1797,7 +1779,8 @@ void* threadSet2(void* arg)
 }
 
 //Starting scores for a new threshold. The ones of the previous threshold are kept if they are still possible, they can only improve for the side
-//which has conceded, as it has conceded less
+//which has conceded, as it has conceded less. Scores equal to the accrual are a single value for the extra data: it changes if a score becomes equal to
+//the accrual because of the new one only
 
 void* threadSetAlphaBeta(void* arg)
 {
@@ -1810,9 +1793,14 @@ void* threadSetAlphaBeta(void* arg)
 		if(pattern->accrual[i] & 128) //Position set or illegal
 			continue;
 
-		if(pattern->rmobData[i] <= - data->rmobThreshold)
+		if(pattern->rmobData[i] == - data->rmobThreshold)
+			pattern->dto[i] |= XTRA_CHANGED;
+		if(pattern->rmobBeta[i] == data->rmobThreshold)
+			pattern->dtoBeta[i] |= XTRA_CHANGED;
+
+		if(pattern->rmobData[i] < - data->rmobThreshold)
 			pattern->rmobData[i] = - data->rmobThreshold;
-		if(pattern->rmobBeta[i] >= data->rmobThreshold)
+		if(pattern->rmobBeta[i] > data->rmobThreshold)
 			pattern->rmobBeta[i] = data->rmobThreshold;
 	}
 

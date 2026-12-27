@@ -124,7 +124,7 @@ Statistics are printed after each table.
 ### Resources
 
 - **Processors.** One thread is started for each processor available, with its memory on the same NUMA node. To use only some of them: `taskset -c 0-63 ./rmobTB`.
-- **Memory.** A table is solved one pawn pattern (ranks of the pawns) at a time. This takes 27 bytes for each position of the pattern, for each side to play, and 3 bytes for each position of the patterns reached by a capture or a promotion.
+- **Memory.** A table is solved one pawn pattern (ranks of the pawns) at a time. This takes 21 bytes for each position of the pattern, for each side to play, and 3 bytes for each position of the patterns reached by a capture or a promotion.
 - **Time and size.** All the tables up to 4 pieces take about a minute with 768 threads, and 83 MB on the disk.
 
 ## Files
