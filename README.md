@@ -2,6 +2,9 @@
 
 Generates reset mobility tablebases for chess endgames, up to 6 pieces, kings included.
 
+- **Browse and download the generated tablebases:** [rmob.ai](https://rmob.ai)
+- **The rules:** [R-Mobility](https://wiki.chessdom.org/R-Mobility) on the TCEC wiki. Reset mobility was invented by Aloril of the [TCEC](https://tcec-chess.com), the Top Chess Engine Championship
+
 Related projects:
 
 - [rmobProbe](https://github.com/windfishballad/rmobProbe) reads the tables, from the command line or from a chess program
@@ -11,7 +14,7 @@ Related projects:
 
 With reset mobility, a side which can't mate still has something to play for: leaving the opponent with as few legal moves as possible.
 
-Reset mobility, also called r-mobility, was created by Aloril of the [TCEC](https://tcec-chess.com), the Top Chess Engine Championship. The TCEC wiki explains it in detail: [R-Mobility](https://wiki.chessdom.org/R-Mobility).
+Reset mobility, also called r-mobility, was invented by Aloril. The TCEC wiki explains it in detail: [R-Mobility](https://wiki.chessdom.org/R-Mobility).
 
 - In each position, the side to play **concedes** a mobility: `G n` if it is in check with n legal moves, `G n.5` if it is not in check. So a mate is `G0.0` and a stalemate `G0.5`.
 - The lower the mobility, the better for the opponent, who has **secured** it.
